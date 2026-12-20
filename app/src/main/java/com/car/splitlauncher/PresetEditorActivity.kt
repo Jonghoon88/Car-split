@@ -1,6 +1,8 @@
 package com.car.splitlauncher
 
+import android.content.res.Configuration
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -36,12 +38,16 @@ class PresetEditorActivity : AppCompatActivity() {
     private lateinit var tvLeftPackage: TextView
     private lateinit var tvRightPackage: TextView
     private lateinit var tvRatioTitle: TextView
+    private lateinit var tvRatioHeader: TextView
     private lateinit var seekRatio: SeekBar
     private lateinit var previewContainer: LinearLayout
     private lateinit var previewFirst: FrameLayout
+    private lateinit var previewHandleWrap: FrameLayout
     private lateinit var previewHandle: View
     private lateinit var previewSecond: FrameLayout
+    private lateinit var tvPreviewFirstName: TextView
     private lateinit var tvPreviewFirst: TextView
+    private lateinit var tvPreviewSecondName: TextView
     private lateinit var tvPreviewSecond: TextView
     private lateinit var btnDelete: TextView
 
@@ -70,12 +76,16 @@ class PresetEditorActivity : AppCompatActivity() {
         tvLeftPackage = findViewById(R.id.tvLeftPackage)
         tvRightPackage = findViewById(R.id.tvRightPackage)
         tvRatioTitle = findViewById(R.id.tvRatioTitle)
+        tvRatioHeader = findViewById(R.id.tvRatioHeader)
         seekRatio = findViewById(R.id.seekRatio)
         previewContainer = findViewById(R.id.previewContainer)
         previewFirst = findViewById(R.id.previewFirst)
+        previewHandleWrap = findViewById(R.id.previewHandleWrap)
         previewHandle = findViewById(R.id.previewHandle)
         previewSecond = findViewById(R.id.previewSecond)
+        tvPreviewFirstName = findViewById(R.id.tvPreviewFirstName)
         tvPreviewFirst = findViewById(R.id.tvPreviewFirst)
+        tvPreviewSecondName = findViewById(R.id.tvPreviewSecondName)
         tvPreviewSecond = findViewById(R.id.tvPreviewSecond)
         btnDelete = findViewById(R.id.btnDelete)
 
@@ -152,18 +162,18 @@ class PresetEditorActivity : AppCompatActivity() {
     }
 
     private fun updateOrientationUi() {
-        btnOrientation.text = if (vertical) {
-            "방향: 상하 분할 ↕ (눌러서 좌우로)"
-        } else {
-            "방향: 좌우 분할 ↔ (눌러서 상하로)"
-        }
-        tvPaneLeftLabel.text = if (vertical) "위쪽 앱" else "왼쪽 앱"
-        tvPaneRightLabel.text = if (vertical) "아래쪽 앱" else "오른쪽 앱"
+        btnOrientation.text = if (vertical) "상하 ↕ 좌우" else "좌우 ↔ 상하"
+        tvPaneLeftLabel.text = if (vertical) "위 / 상단 앱" else "왼쪽 / 상단 앱"
+        tvPaneRightLabel.text = if (vertical) "아래 / 하단 앱" else "오른쪽 / 하단 앱"
     }
 
     private fun updateAppPanes() {
         bindPane(ivLeftIcon, tvLeftName, tvLeftPackage, leftPackage)
         bindPane(ivRightIcon, tvRightName, tvRightPackage, rightPackage)
+        val firstLabel = if (vertical) "위" else "왼쪽"
+        val secondLabel = if (vertical) "아래" else "오른쪽"
+        tvPreviewFirstName.text = previewLabel(leftPackage, firstLabel)
+        tvPreviewSecondName.text = previewLabel(rightPackage, secondLabel)
     }
 
     private fun bindPane(icon: ImageView, name: TextView, pkg: TextView, packageName: String) {
@@ -173,6 +183,7 @@ class PresetEditorActivity : AppCompatActivity() {
                 name.text = "앱 선택"
                 name.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
                 pkg.text = "눌러서 선택"
+                pkg.setTextColor(ContextCompat.getColor(this, R.color.text_caption))
             }
             AppRepository.isInstalled(this, packageName) -> {
                 icon.setImageDrawable(
@@ -182,12 +193,14 @@ class PresetEditorActivity : AppCompatActivity() {
                 name.text = AppRepository.appLabel(this, packageName)
                 name.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
                 pkg.text = packageName
+                pkg.setTextColor(ContextCompat.getColor(this, R.color.text_caption))
             }
             else -> {
                 icon.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_missing_app))
                 name.text = "미설치 앱"
                 name.setTextColor(ContextCompat.getColor(this, R.color.warning))
                 pkg.text = packageName
+                pkg.setTextColor(ContextCompat.getColor(this, R.color.warning))
             }
         }
     }
@@ -195,7 +208,13 @@ class PresetEditorActivity : AppCompatActivity() {
     private fun updateRatioUi() {
         val firstLabel = if (vertical) "위" else "왼쪽"
         val secondLabel = if (vertical) "아래" else "오른쪽"
-        tvRatioTitle.text = "분할 비율: $firstLabel ${ratio}% · $secondLabel ${100 - ratio}%"
+        tvRatioTitle.text = "${ratio}% / ${100 - ratio}%"
+        val ratioBadge = if (ratio % 10 == 0) {
+            "${ratio / 10}:${(100 - ratio) / 10}"
+        } else {
+            "$ratio:${100 - ratio}"
+        }
+        tvRatioHeader.text = "$ratioBadge · ${if (vertical) "상하" else "좌우"}"
 
         val expectedProgress = ratio - Preset.MIN_RATIO
         if (seekRatio.progress != expectedProgress) {
@@ -211,22 +230,32 @@ class PresetEditorActivity : AppCompatActivity() {
             button.setTextColor(
                 ContextCompat.getColor(
                     this,
-                    if (selected) R.color.chip_selected_text else R.color.text_primary
+                    if (selected) R.color.chip_selected_text else R.color.btn_secondary_text
                 )
             )
         }
 
-        tvPreviewFirst.text = "$firstLabel\n${ratio}%"
-        tvPreviewSecond.text = "$secondLabel\n${100 - ratio}%"
+        tvPreviewFirstName.text = previewLabel(leftPackage, firstLabel)
+        tvPreviewSecondName.text = previewLabel(rightPackage, secondLabel)
+        tvPreviewFirst.text = "${ratio}%"
+        tvPreviewSecond.text = "${100 - ratio}%"
 
         previewContainer.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         previewContainer.layoutParams = previewContainer.layoutParams.apply {
-            height = dp(if (vertical) 210 else 110)
+            height = dp(
+                when {
+                    vertical -> 210
+                    landscape -> 150
+                    else -> 110
+                }
+            )
         }
 
         val lp1 = previewFirst.layoutParams as LinearLayout.LayoutParams
-        val lph = previewHandle.layoutParams as LinearLayout.LayoutParams
+        val lph = previewHandleWrap.layoutParams as LinearLayout.LayoutParams
         val lp2 = previewSecond.layoutParams as LinearLayout.LayoutParams
+        val hlp = previewHandle.layoutParams as FrameLayout.LayoutParams
         if (vertical) {
             lp1.width = LinearLayout.LayoutParams.MATCH_PARENT
             lp1.height = 0
@@ -234,34 +263,46 @@ class PresetEditorActivity : AppCompatActivity() {
             lp1.setMargins(0, 0, 0, 0)
 
             lph.width = LinearLayout.LayoutParams.MATCH_PARENT
-            lph.height = dp(4)
+            lph.height = dp(12)
             lph.weight = 0f
-            lph.setMargins(0, dp(2), 0, dp(2))
+            lph.setMargins(0, 0, 0, 0)
 
             lp2.width = LinearLayout.LayoutParams.MATCH_PARENT
             lp2.height = 0
             lp2.weight = (100 - ratio).toFloat()
             lp2.setMargins(0, 0, 0, 0)
+
+            hlp.width = dp(44)
+            hlp.height = dp(4)
+            hlp.gravity = Gravity.CENTER
         } else {
             lp1.width = 0
             lp1.height = LinearLayout.LayoutParams.MATCH_PARENT
             lp1.weight = ratio.toFloat()
             lp1.setMargins(0, 0, 0, 0)
 
-            lph.width = dp(4)
+            lph.width = dp(12)
             lph.height = LinearLayout.LayoutParams.MATCH_PARENT
             lph.weight = 0f
-            lph.setMargins(dp(2), 0, dp(2), 0)
+            lph.setMargins(0, 0, 0, 0)
 
             lp2.width = 0
             lp2.height = LinearLayout.LayoutParams.MATCH_PARENT
             lp2.weight = (100 - ratio).toFloat()
             lp2.setMargins(0, 0, 0, 0)
+
+            hlp.width = dp(4)
+            hlp.height = dp(44)
+            hlp.gravity = Gravity.CENTER
         }
         previewFirst.layoutParams = lp1
-        previewHandle.layoutParams = lph
+        previewHandleWrap.layoutParams = lph
         previewSecond.layoutParams = lp2
+        previewHandle.layoutParams = hlp
     }
+
+    private fun previewLabel(packageName: String, fallback: String): String =
+        if (packageName.isBlank()) fallback else AppRepository.appLabel(this, packageName)
 
     private fun pickApp(isLeft: Boolean) {
         val current = if (isLeft) leftPackage else rightPackage

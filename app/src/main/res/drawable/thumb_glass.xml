@@ -1,30 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SeekBar 썸: 화이트 림 캡슐 + 블루 글라스 코어 -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="oval">
-            <size
-                android:width="30dp"
-                android:height="30dp" />
-            <gradient
-                android:angle="270"
-                android:endColor="#B3E0F2FF"
-                android:startColor="#FFFFFFFF" />
-            <stroke
-                android:width="1.5dp"
-                android:color="#E6FFFFFF" />
-        </shape>
-    </item>
-    <item
-        android:bottom="8dp"
-        android:left="8dp"
-        android:right="8dp"
-        android:top="8dp">
-        <shape android:shape="oval">
-            <gradient
-                android:angle="270"
-                android:endColor="#2563EB"
-                android:startColor="#7DD3FC" />
-        </shape>
-    </item>
-</layer-list>
+<!-- SeekBar 썸: #FFFFFF 원 + 얇은 #0D0F12 테두리 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size
+        android:width="26dp"
+        android:height="26dp" />
+    <solid android:color="#FFFFFFFF" />
+    <stroke
+        android:width="2dp"
+        android:color="#FF0D0F12" />
+</shape>

@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,10 +19,16 @@ import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val MISSING_LABEL = "미설치 앱"
+    }
+
     private lateinit var presetContainer: LinearLayout
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvAccessibilityHint: TextView
     private lateinit var btnOpenAccessibility: TextView
+    private lateinit var statusDotContainer: FrameLayout
+    private lateinit var statusDot: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +38,8 @@ class MainActivity : AppCompatActivity() {
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvAccessibilityHint = findViewById(R.id.tvAccessibilityHint)
         btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
+        statusDotContainer = findViewById(R.id.statusDotContainer)
+        statusDot = findViewById(R.id.statusDot)
 
         btnOpenAccessibility.setOnClickListener { openAccessibilitySettings() }
         findViewById<TextView>(R.id.btnAddPreset).setOnClickListener {
@@ -56,15 +65,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshAccessibilityCard() {
         if (SplitScreenService.isEnabled(this)) {
-            tvAccessibilityStatus.text = "접근성 서비스: 켜짐 ✓"
-            tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-            tvAccessibilityHint.text = "준비됐습니다. 실행 버튼을 누르면 분할화면이 시작됩니다."
-            btnOpenAccessibility.text = "접근성 설정 열기"
+            tvAccessibilityStatus.text = "접근성 권한 켜짐"
+            tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            tvAccessibilityHint.text = "차량 2분할 화면 나누기 서비스가 준비되었습니다."
+            btnOpenAccessibility.text = "설정 열기"
+            statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot)
+            statusDot.setBackgroundResource(R.drawable.dot_on)
         } else {
-            tvAccessibilityStatus.text = "접근성 서비스: 꺼짐"
+            tvAccessibilityStatus.text = "접근성 권한 꺼짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
             tvAccessibilityHint.text = "분할화면 자동 실행을 위해 '차량 2분할' 접근성 서비스를 켜야 합니다."
-            btnOpenAccessibility.text = "접근성 권한 켜기"
+            btnOpenAccessibility.text = "권한 켜기"
+            statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
+            statusDot.setBackgroundResource(R.drawable.dot_off)
         }
     }
 
@@ -92,16 +105,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindPresetCard(item: View, preset: Preset) {
         val ivLeft = item.findViewById<ImageView>(R.id.ivLeftIcon)
-        val tvLeftName = item.findViewById<TextView>(R.id.tvLeftName)
-        val tvLeftPkg = item.findViewById<TextView>(R.id.tvLeftPkg)
         val ivRight = item.findViewById<ImageView>(R.id.ivRightIcon)
-        val tvRightName = item.findViewById<TextView>(R.id.tvRightName)
-        val tvRightPkg = item.findViewById<TextView>(R.id.tvRightPkg)
+        val tvPresetName = item.findViewById<TextView>(R.id.tvPresetName)
+        val tvAppNames = item.findViewById<TextView>(R.id.tvAppNames)
         val tvRatio = item.findViewById<TextView>(R.id.tvRatio)
         val tvOrientation = item.findViewById<TextView>(R.id.tvOrientation)
 
-        bindCardApp(preset.leftPackage, ivLeft, tvLeftName, tvLeftPkg)
-        bindCardApp(preset.rightPackage, ivRight, tvRightName, tvRightPkg)
+        val leftLabel = bindCardIcon(preset.leftPackage, ivLeft)
+        val rightLabel = bindCardIcon(preset.rightPackage, ivRight)
+        val hasMissing = leftLabel == MISSING_LABEL || rightLabel == MISSING_LABEL
+
+        tvPresetName.text = preset.name.ifBlank { leftLabel + " + " + rightLabel }
+        tvAppNames.text = "$leftLabel · $rightLabel"
+        tvAppNames.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (hasMissing) R.color.warning else R.color.text_secondary
+            )
+        )
 
         tvRatio.text = preset.ratioLabel()
         tvOrientation.text = if (preset.vertical) "상하" else "좌우"
@@ -116,21 +137,18 @@ class MainActivity : AppCompatActivity() {
         item.findViewById<TextView>(R.id.btnDelete).setOnClickListener { confirmDelete(preset) }
     }
 
-    private fun bindCardApp(packageName: String, icon: ImageView, name: TextView, pkg: TextView) {
-        val installed = AppRepository.isInstalled(this, packageName)
-        if (installed) {
+    /** 카드 아이콘을 바인딩하고 카드에 표시할 앱 이름을 돌려준다. */
+    private fun bindCardIcon(packageName: String, icon: ImageView): String {
+        return if (AppRepository.isInstalled(this, packageName)) {
             icon.setImageDrawable(
                 AppRepository.appIcon(this, packageName)
                     ?: ContextCompat.getDrawable(this, R.drawable.ic_placeholder_app)
             )
-            name.text = AppRepository.appLabel(this, packageName)
-            name.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            AppRepository.appLabel(this, packageName)
         } else {
             icon.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_missing_app))
-            name.text = "미설치 앱"
-            name.setTextColor(ContextCompat.getColor(this, R.color.warning))
+            MISSING_LABEL
         }
-        pkg.text = packageName
     }
 
     private fun runPreset(preset: Preset) {

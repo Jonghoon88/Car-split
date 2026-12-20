@@ -1,34 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 비율 빠른 선택 칩 (비선택): 반투명 유리 캡슐 -->
+<!-- 비율 빠른 선택 칩 (비선택): 매트 다크 필 #23262E + 1dp #323640 테두리 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="#33FFFFFF">
     <item>
-        <layer-list>
-            <item>
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:angle="270"
-                        android:centerColor="#26FFFFFF"
-                        android:endColor="#14FFFFFF"
-                        android:startColor="#40FFFFFF" />
-                    <corners android:radius="999dp" />
-                </shape>
-            </item>
-            <item
-                android:bottom="1dp"
-                android:left="1dp"
-                android:right="1dp"
-                android:top="1dp">
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:angle="270"
-                        android:centerColor="#17FFFFFF"
-                        android:endColor="#0FFFFFFF"
-                        android:startColor="#24FFFFFF" />
-                    <corners android:radius="999dp" />
-                </shape>
-            </item>
-        </layer-list>
+        <shape android:shape="rectangle">
+            <solid android:color="#FF23262E" />
+            <stroke
+                android:width="1dp"
+                android:color="#FF323640" />
+            <corners android:radius="999dp" />
+        </shape>
     </item>
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">

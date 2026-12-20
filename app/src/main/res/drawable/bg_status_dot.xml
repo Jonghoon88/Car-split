@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 켜짐 상태 점 배경: #172B22 둥근 사각 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF172B22" />
+    <corners android:radius="14dp" />
+</shape>

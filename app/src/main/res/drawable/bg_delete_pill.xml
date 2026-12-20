@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 삭제 버튼: 차분한 다크 로즈 #26191B + 1dp #3D2427 테두리 + #F28B82 글자 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33F28B82">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FF26191B" />
+            <stroke
+                android:width="1dp"
+                android:color="#FF3D2427" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>

@@ -29,7 +29,7 @@
         android:paddingStart="18dp"
         android:paddingEnd="18dp"
         android:textColor="@color/text_primary"
-        android:textColorHint="@color/text_secondary"
+        android:textColorHint="@color/text_caption"
         android:textSize="16sp" />
 
     <FrameLayout

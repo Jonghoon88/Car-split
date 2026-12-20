@@ -1,51 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 실행/저장 등 주요 액션: 밝게 빛나는 iOS 스타일 아이스 블루 글라스 필 -->
+<!-- 주요 버튼(실행·저장·권한 켜기): 솔리드 오프화이트 #F3F4F6 필 + 진한 차콜 글자 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#4DFFFFFF">
+    android:color="#33111317">
     <item>
-        <layer-list>
-            <!-- 흰색 상단 스페큘러 림 -->
-            <item>
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:angle="270"
-                        android:centerColor="#80FFFFFF"
-                        android:endColor="#33FFFFFF"
-                        android:startColor="#E6FFFFFF" />
-                    <corners android:radius="999dp" />
-                </shape>
-            </item>
-            <!-- 블루/아이스 그라데이션 -->
-            <item
-                android:bottom="1.5dp"
-                android:left="1.5dp"
-                android:right="1.5dp"
-                android:top="1.5dp">
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:angle="270"
-                        android:centerColor="#38BDF8"
-                        android:endColor="#2563EB"
-                        android:startColor="#7DD3FC" />
-                    <corners android:radius="999dp" />
-                </shape>
-            </item>
-            <!-- 유리 광택 레이어 -->
-            <item
-                android:bottom="1.5dp"
-                android:left="1.5dp"
-                android:right="1.5dp"
-                android:top="1.5dp">
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:angle="270"
-                        android:centerColor="#12FFFFFF"
-                        android:endColor="#00000000"
-                        android:startColor="#40FFFFFF" />
-                    <corners android:radius="999dp" />
-                </shape>
-            </item>
-        </layer-list>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFF3F4F6" />
+            <corners android:radius="999dp" />
+        </shape>
     </item>
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">

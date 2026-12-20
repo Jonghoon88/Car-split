@@ -1,61 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 런처 아이콘 전경: 미니멀한 라운드 화이트(#F3F4F6) + 다크(#343944) 분할 패널 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 왼쪽 유리 패널 (시안) -->
-    <path android:pathData="M33,28 L42,28 A9,9 0 0 1 51,37 L51,71 A9,9 0 0 1 42,80 L33,80 A9,9 0 0 1 24,71 L24,37 A9,9 0 0 1 33,28 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="24"
-                android:endY="80"
-                android:startX="51"
-                android:startY="28"
-                android:type="linear">
-                <item
-                    android:color="#FFBAE6FD"
-                    android:offset="0" />
-                <item
-                    android:color="#FF38BDF8"
-                    android:offset="0.5" />
-                <item
-                    android:color="#FF0EA5E9"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- 오른쪽 유리 패널 (인디고/퍼플) -->
-    <path android:pathData="M66,28 L75,28 A9,9 0 0 1 84,37 L84,71 A9,9 0 0 1 75,80 L66,80 A9,9 0 0 1 57,71 L57,37 A9,9 0 0 1 66,28 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="84"
-                android:endY="80"
-                android:startX="57"
-                android:startY="28"
-                android:type="linear">
-                <item
-                    android:color="#FFC7D2FE"
-                    android:offset="0" />
-                <item
-                    android:color="#FF818CF8"
-                    android:offset="0.5" />
-                <item
-                    android:color="#FF6366F1"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- 가운데 분할선 유리 핸들 -->
+    <!-- 왼쪽 패널 (화이트) -->
     <path
-        android:fillColor="#F2FFFFFF"
-        android:pathData="M54,42 A2,2 0 0 1 56,44 L56,64 A2,2 0 0 1 54,66 A2,2 0 0 1 52,64 L52,44 A2,2 0 0 1 54,42 Z" />
-    <!-- 상단 스페큘러 하이라이트 -->
+        android:fillColor="#FFF3F4F6"
+        android:pathData="M39,30 L45,30 A6,6 0 0 1 51,36 L51,72 A6,6 0 0 1 45,78 L39,78 A6,6 0 0 1 33,72 L33,36 A6,6 0 0 1 39,30 Z" />
+    <!-- 오른쪽 패널 (다크) -->
     <path
-        android:fillColor="#33FFFFFF"
-        android:pathData="M33,30 L42,30 A7,7 0 0 1 49,35 L33,35 A7,7 0 0 1 33,30 Z" />
-    <path
-        android:fillColor="#33FFFFFF"
-        android:pathData="M66,30 L75,30 A7,7 0 0 1 82,35 L66,35 A7,7 0 0 1 66,30 Z" />
+        android:fillColor="#FF343944"
+        android:pathData="M63,34 L69,34 A6,6 0 0 1 75,40 L75,68 A6,6 0 0 1 69,74 L63,74 A6,6 0 0 1 57,68 L57,40 A6,6 0 0 1 63,34 Z" />
 </vector>
