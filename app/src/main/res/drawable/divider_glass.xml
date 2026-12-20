@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 카드 내부 구분선: 가운데만 밝고 양끝이 사라지는 유리 헤어라인 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:centerColor="#33FFFFFF"
+        android:endColor="#00FFFFFF"
+        android:startColor="#00FFFFFF" />
+</shape>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 미리보기 가운데 분할선 핸들: 밝게 빛나는 유리 캡슐 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:centerColor="#CCE0F2FF"
+        android:endColor="#99B0D8F5"
+        android:startColor="#F2FFFFFF" />
+    <corners android:radius="999dp" />
+    <stroke
+        android:width="0.5dp"
+        android:color="#B3FFFFFF" />
+</shape>

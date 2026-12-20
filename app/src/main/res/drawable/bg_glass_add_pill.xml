@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- + 새 조합 추가: 떠 있는 듯한 시안 프로스티드 글라스 필 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#4DFFFFFF">
+    <item>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#59FFFFFF"
+                        android:endColor="#26FFFFFF"
+                        android:startColor="#A6FFFFFF" />
+                    <corners android:radius="999dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="1.5dp"
+                android:left="1.5dp"
+                android:right="1.5dp"
+                android:top="1.5dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#4D2DD4BF"
+                        android:endColor="#332563EB"
+                        android:startColor="#6638BDF8" />
+                    <corners android:radius="999dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="1.5dp"
+                android:left="1.5dp"
+                android:right="1.5dp"
+                android:top="1.5dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#14FFFFFF"
+                        android:endColor="#00000000"
+                        android:startColor="#38FFFFFF" />
+                    <corners android:radius="999dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>

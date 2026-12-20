@@ -2,8 +2,12 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
-    android:padding="18dp">
+    android:paddingStart="20dp"
+    android:paddingTop="22dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="10dp">
 
     <TextView
         android:layout_width="wrap_content"
@@ -17,13 +21,13 @@
         android:id="@+id/etSearch"
         android:layout_width="match_parent"
         android:layout_height="52dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_input"
         android:hint="앱 이름 또는 패키지 검색"
         android:inputType="text"
         android:maxLines="1"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
         android:textColor="@color/text_primary"
         android:textColorHint="@color/text_secondary"
         android:textSize="16sp" />
@@ -31,7 +35,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="340dp"
-        android:layout_marginTop="10dp">
+        android:layout_marginTop="12dp">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvApps"

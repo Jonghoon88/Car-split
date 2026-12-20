@@ -14,7 +14,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
@@ -22,7 +21,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var presetContainer: LinearLayout
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvAccessibilityHint: TextView
-    private lateinit var btnOpenAccessibility: MaterialButton
+    private lateinit var btnOpenAccessibility: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,10 +33,10 @@ class MainActivity : AppCompatActivity() {
         btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
 
         btnOpenAccessibility.setOnClickListener { openAccessibilitySettings() }
-        findViewById<MaterialButton>(R.id.btnAddPreset).setOnClickListener {
+        findViewById<TextView>(R.id.btnAddPreset).setOnClickListener {
             startActivity(Intent(this, PresetEditorActivity::class.java))
         }
-        findViewById<MaterialButton>(R.id.btnTiming).setOnClickListener { showTimingDialog() }
+        findViewById<TextView>(R.id.btnTiming).setOnClickListener { showTimingDialog() }
     }
 
     override fun onResume() {
@@ -107,14 +106,14 @@ class MainActivity : AppCompatActivity() {
         tvRatio.text = preset.ratioLabel()
         tvOrientation.text = if (preset.vertical) "상하" else "좌우"
 
-        item.findViewById<MaterialButton>(R.id.btnRun).setOnClickListener { runPreset(preset) }
-        item.findViewById<MaterialButton>(R.id.btnEdit).setOnClickListener {
+        item.findViewById<TextView>(R.id.btnRun).setOnClickListener { runPreset(preset) }
+        item.findViewById<TextView>(R.id.btnEdit).setOnClickListener {
             startActivity(
                 Intent(this, PresetEditorActivity::class.java)
                     .putExtra(PresetEditorActivity.EXTRA_PRESET_ID, preset.id)
             )
         }
-        item.findViewById<MaterialButton>(R.id.btnDelete).setOnClickListener { confirmDelete(preset) }
+        item.findViewById<TextView>(R.id.btnDelete).setOnClickListener { confirmDelete(preset) }
     }
 
     private fun bindCardApp(packageName: String, icon: ImageView, name: TextView, pkg: TextView) {
@@ -172,7 +171,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(preset: Preset) {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassAlert)
             .setTitle("조합 삭제")
             .setMessage("'${preset.name}' 조합을 삭제할까요?")
             .setPositiveButton("삭제") { _, _ ->
@@ -199,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         etDragDuration.setText(current.dragDurationMs.toString())
         swAutoDrag.isChecked = current.autoDragRatio
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
             .setView(view)
             .setPositiveButton("저장", null)
             .setNegativeButton("취소", null)

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 중첩 패널용 소프트 글라스 카드 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#26FFFFFF"
+                android:endColor="#14FFFFFF"
+                android:startColor="#47FFFFFF" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#17FFFFFF"
+                android:endColor="#0AFFFFFF"
+                android:startColor="#1FFFFFFF" />
+            <corners android:radius="20.8dp" />
+        </shape>
+    </item>
+</layer-list>

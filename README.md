@@ -6,6 +6,26 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
+- 버전: **v1.1.0 (Apple Liquid Glass UI 리디자인)**
+- 설치 파일: GitHub Releases `v1.1.0` → `CarSplit-v1.1.0-glass.apk`
+
+## 디자인 — Apple Liquid Glass 스타일 (API 29 대응)
+
+`RenderEffect` 실시간 블러는 API 31+ 전용이라 안드로이드 10에서는 쓸 수 없습니다. 대신
+**벅벅임 없는 다층 반투명 유리 레이어**로 리퀴드 글라스 느낌을 구현했습니다.
+
+- **앰비언트 글라스 캔버스** (`bg_glass_canvas.xml`): 딥 네이비/차콜(`#070B14` → `#0D1526`) 위에
+  시안·아이스블루·인디고·퍼플 라디얼 광원을 여러 겹 배치. 상태바·내비게이션바까지 투명 edge-to-edge.
+- **글라스 카드** (`bg_glass_card.xml`, `bg_glass_card_soft.xml`): 26dp 라운드 + 위→아래로 옅어지는
+  반투명 화이트 그라데이션 + 스페큘러 테두리 + 상단 하이라이트 림.
+- **글라스 필 버튼**: `실행`·`저장`은 아이스 블루 그라데이션(`#7DD3FC`→`#38BDF8`→`#2563EB`)의 밝은 글라스 필,
+  `편집`·`삭제`·`타이밍 설정`·`맞바꾸기`·`뒤로`·`좌우/상하`는 반투명 유리 필, `+ 새 조합 추가`는 시안 글라스 필.
+- **비율 칩 & 배지**: `3:7`~`7:3` 빠른 선택 칩(선택 시 프로스티드 화이트/시안 글라스 + 진한 글자),
+  비율 배지·방향 칩·검색창·입력창 모두 캡슐 형태.
+- **둥근 유리 아이콘 타일** (`bg_glass_icon_tile.xml`): 앱 아이콘을 유리 타일 안에 배치.
+- **비율 미리보기 바**: 옅은 시안 유리 패널 + 밝은 유리 분할선 핸들 + 옅은 인디고 유리 패널.
+- **커스텀 SeekBar**: 유리 트랙(`progress_glass_track.xml`)과 화이트 림 블루 썸(`thumb_glass.xml`).
+- **다크 글라스 다이얼로그**: 앱 선택 피커·타이밍 설정·삭제 확인 모두 둥근 유리 카드 스타일.
 
 ## 주요 기능
 
@@ -23,7 +43,7 @@
 3. **접근성 분할화면 서비스 (SplitScreenService)**
    - 첫 앱 실행 → 대기 → 분할화면 전환 → 대기 → 두 번째 앱 인접 창 실행
    - 비율이 50%와 2% 이상 다르면 분할선을 제스처(드래그)로 끌어 비율 조정 시도
-4. **저장**: SharedPreferences에 프리셋 JSON 배열 + 타이밍 설정 저장
+4. **저장**: SharedPreferences에 프리셋 JSON 배열 + 타이밍 설정 저장 (v1.0.0 저장 데이터와 호환)
 
 ## 안내 (솔직한 한계)
 
@@ -32,11 +52,15 @@
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.0.0`)에서 `CarSplit-debug.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+1. GitHub Releases(`v1.1.0`)에서 `CarSplit-v1.1.0-glass.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
 2. 앱 실행 → `접근성 권한 켜기` → 목록에서 `차량 2분할 화면 나누기` 서비스 켜기
 3. 프리셋 `실행`을 누르고, 기기에 맞게 `타이밍 설정`과 비율을 조절
 
 ## 빌드
 
-GitHub Actions(`.github/workflows/build-apk.yml`)에서 `main` 브랜치 푸시 또는 수동 실행(`workflow_dispatch`) 시
-`gradle :app:assembleDebug` 로 자동 빌드되어 `CarSplit-debug.apk` 아티팩트와 `v1.0.0` 릴리스에 올라갑니다.
+로컬(Gradle 8.7 + JDK 17 + Android SDK 34):
+
+```
+gradle :app:assembleDebug --no-daemon
+```

@@ -72,7 +72,7 @@ object AppPickerDialog {
             }
         })
 
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity, R.style.Theme_CarSplit_GlassDialog)
             .setView(view)
             .setNegativeButton("닫기", null)
             .create()

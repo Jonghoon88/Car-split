@@ -12,7 +12,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
 import java.util.UUID
 
 class PresetEditorActivity : AppCompatActivity() {
@@ -25,7 +24,7 @@ class PresetEditorActivity : AppCompatActivity() {
 
     private lateinit var etName: EditText
     private lateinit var tvEditorTitle: TextView
-    private lateinit var btnOrientation: MaterialButton
+    private lateinit var btnOrientation: TextView
     private lateinit var paneLeft: LinearLayout
     private lateinit var paneRight: LinearLayout
     private lateinit var tvPaneLeftLabel: TextView
@@ -40,12 +39,13 @@ class PresetEditorActivity : AppCompatActivity() {
     private lateinit var seekRatio: SeekBar
     private lateinit var previewContainer: LinearLayout
     private lateinit var previewFirst: FrameLayout
+    private lateinit var previewHandle: View
     private lateinit var previewSecond: FrameLayout
     private lateinit var tvPreviewFirst: TextView
     private lateinit var tvPreviewSecond: TextView
-    private lateinit var btnDelete: MaterialButton
+    private lateinit var btnDelete: TextView
 
-    private val quickButtons = LinkedHashMap<Int, MaterialButton>()
+    private val quickButtons = LinkedHashMap<Int, TextView>()
 
     private var leftPackage: String = ""
     private var rightPackage: String = ""
@@ -73,6 +73,7 @@ class PresetEditorActivity : AppCompatActivity() {
         seekRatio = findViewById(R.id.seekRatio)
         previewContainer = findViewById(R.id.previewContainer)
         previewFirst = findViewById(R.id.previewFirst)
+        previewHandle = findViewById(R.id.previewHandle)
         previewSecond = findViewById(R.id.previewSecond)
         tvPreviewFirst = findViewById(R.id.tvPreviewFirst)
         tvPreviewSecond = findViewById(R.id.tvPreviewSecond)
@@ -122,14 +123,14 @@ class PresetEditorActivity : AppCompatActivity() {
         }
         paneLeft.setOnClickListener { pickApp(isLeft = true) }
         paneRight.setOnClickListener { pickApp(isLeft = false) }
-        findViewById<MaterialButton>(R.id.btnSwap).setOnClickListener {
+        findViewById<TextView>(R.id.btnSwap).setOnClickListener {
             val temp = leftPackage
             leftPackage = rightPackage
             rightPackage = temp
             updateAppPanes()
         }
-        findViewById<MaterialButton>(R.id.btnBack).setOnClickListener { finish() }
-        findViewById<MaterialButton>(R.id.btnSave).setOnClickListener { savePreset() }
+        findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
+        findViewById<TextView>(R.id.btnSave).setOnClickListener { savePreset() }
         btnDelete.setOnClickListener { confirmDelete() }
 
         updateAll()
@@ -202,7 +203,17 @@ class PresetEditorActivity : AppCompatActivity() {
         }
 
         quickButtons.forEach { (value, button) ->
-            button.alpha = if (value == ratio) 1f else 0.55f
+            val selected = value == ratio
+            button.isSelected = selected
+            button.setBackgroundResource(
+                if (selected) R.drawable.bg_glass_chip_selected else R.drawable.bg_glass_chip
+            )
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.chip_selected_text else R.color.text_primary
+                )
+            )
         }
 
         tvPreviewFirst.text = "$firstLabel\n${ratio}%"
@@ -214,27 +225,41 @@ class PresetEditorActivity : AppCompatActivity() {
         }
 
         val lp1 = previewFirst.layoutParams as LinearLayout.LayoutParams
+        val lph = previewHandle.layoutParams as LinearLayout.LayoutParams
         val lp2 = previewSecond.layoutParams as LinearLayout.LayoutParams
         if (vertical) {
             lp1.width = LinearLayout.LayoutParams.MATCH_PARENT
             lp1.height = 0
             lp1.weight = ratio.toFloat()
-            lp1.setMargins(0, 0, 0, dp(3))
+            lp1.setMargins(0, 0, 0, 0)
+
+            lph.width = LinearLayout.LayoutParams.MATCH_PARENT
+            lph.height = dp(4)
+            lph.weight = 0f
+            lph.setMargins(0, dp(2), 0, dp(2))
+
             lp2.width = LinearLayout.LayoutParams.MATCH_PARENT
             lp2.height = 0
             lp2.weight = (100 - ratio).toFloat()
-            lp2.setMargins(0, dp(3), 0, 0)
+            lp2.setMargins(0, 0, 0, 0)
         } else {
             lp1.width = 0
             lp1.height = LinearLayout.LayoutParams.MATCH_PARENT
             lp1.weight = ratio.toFloat()
-            lp1.setMargins(0, 0, dp(3), 0)
+            lp1.setMargins(0, 0, 0, 0)
+
+            lph.width = dp(4)
+            lph.height = LinearLayout.LayoutParams.MATCH_PARENT
+            lph.weight = 0f
+            lph.setMargins(dp(2), 0, dp(2), 0)
+
             lp2.width = 0
             lp2.height = LinearLayout.LayoutParams.MATCH_PARENT
             lp2.weight = (100 - ratio).toFloat()
-            lp2.setMargins(dp(3), 0, 0, 0)
+            lp2.setMargins(0, 0, 0, 0)
         }
         previewFirst.layoutParams = lp1
+        previewHandle.layoutParams = lph
         previewSecond.layoutParams = lp2
     }
 
@@ -279,7 +304,7 @@ class PresetEditorActivity : AppCompatActivity() {
 
     private fun confirmDelete() {
         val preset = existingPreset ?: return
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassAlert)
             .setTitle("조합 삭제")
             .setMessage("'${preset.name}' 조합을 삭제할까요?")
             .setPositiveButton("삭제") { _, _ ->

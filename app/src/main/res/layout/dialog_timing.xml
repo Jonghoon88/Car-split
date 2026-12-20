@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
-    android:padding="20dp">
+    android:paddingStart="22dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="22dp"
+    android:paddingBottom="14dp">
 
     <TextView
         android:layout_width="wrap_content"
@@ -24,7 +29,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="18dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -38,14 +43,15 @@
 
         <EditText
             android:id="@+id/etDelaySplit"
-            android:layout_width="104dp"
+            android:layout_width="108dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_input"
             android:gravity="end|center_vertical"
             android:inputType="number"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="16dp"
+            android:selectAllOnFocus="true"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
     </LinearLayout>
@@ -67,14 +73,15 @@
 
         <EditText
             android:id="@+id/etDelaySecond"
-            android:layout_width="104dp"
+            android:layout_width="108dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_input"
             android:gravity="end|center_vertical"
             android:inputType="number"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="16dp"
+            android:selectAllOnFocus="true"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
     </LinearLayout>
@@ -96,14 +103,15 @@
 
         <EditText
             android:id="@+id/etDelayDrag"
-            android:layout_width="104dp"
+            android:layout_width="108dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_input"
             android:gravity="end|center_vertical"
             android:inputType="number"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="16dp"
+            android:selectAllOnFocus="true"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
     </LinearLayout>
@@ -125,14 +133,15 @@
 
         <EditText
             android:id="@+id/etDragDuration"
-            android:layout_width="104dp"
+            android:layout_width="108dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_input"
             android:gravity="end|center_vertical"
             android:inputType="number"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="16dp"
+            android:selectAllOnFocus="true"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
     </LinearLayout>
@@ -141,15 +150,17 @@
         android:id="@+id/swAutoDrag"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="18dp"
         android:text="분할 비율 자동 드래그"
         android:textColor="@color/text_primary"
-        android:textSize="16sp" />
+        android:textSize="16sp"
+        app:thumbTint="@color/switch_thumb_tint"
+        app:trackTint="@color/switch_track_tint" />
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:lineSpacingExtra="3dp"
         android:text="@string/disclaimer"
         android:textColor="@color/text_secondary"

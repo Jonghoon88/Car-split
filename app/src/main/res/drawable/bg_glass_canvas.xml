@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 29에서도 RenderEffect 블러 없이 깊이감을 주는 앰비언트 캔버스:
+     딥 네이비/차콜 베이스 위에 시안·인디고·퍼플 라디얼 광원을 여러 겹으로 배치 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#FF0A1122"
+                android:endColor="#FF0D1526"
+                android:startColor="#FF070B14"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- 좌상단 시안(틸) 광원 -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#1C2DD4BF"
+                android:centerX="0.14"
+                android:centerY="0.06"
+                android:endColor="#002DD4BF"
+                android:gradientRadius="300dp"
+                android:startColor="#332DD4BF"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- 우상단 아이스 블루 광원 -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#1838BDF8"
+                android:centerX="0.95"
+                android:centerY="0.18"
+                android:endColor="#0038BDF8"
+                android:gradientRadius="260dp"
+                android:startColor="#2E38BDF8"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- 우하단 인디고/퍼플 광원 -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#1A6366F1"
+                android:centerX="0.82"
+                android:centerY="0.90"
+                android:endColor="#006366F1"
+                android:gradientRadius="320dp"
+                android:startColor="#336366F1"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- 좌하단 소프트 블루 광원 -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#12818CF8"
+                android:centerX="0.10"
+                android:centerY="0.78"
+                android:endColor="#00818CF8"
+                android:gradientRadius="280dp"
+                android:startColor="#24818CF8"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

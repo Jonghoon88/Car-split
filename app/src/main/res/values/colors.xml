@@ -1,19 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF0F1216</color>
-    <color name="surface">#FF171B21</color>
-    <color name="surface_elevated">#FF232A33</color>
-    <color name="card_stroke">#FF2E3640</color>
-    <color name="text_primary">#FFF2F5F8</color>
-    <color name="text_secondary">#FFA7B0BC</color>
-    <color name="accent_blue">#FF3D8BFF</color>
-    <color name="accent_blue_dark">#FF1F4E8C</color>
-    <color name="accent_green">#FF35C97A</color>
-    <color name="pane_left">#FF1E3A5F</color>
-    <color name="pane_right">#FF1D4A35</color>
-    <color name="warning">#FFFFB74D</color>
-    <color name="danger">#FFEF5350</color>
+    <!-- 딥 네이비 / 차콜 캔버스 -->
+    <color name="bg">#FF070B14</color>
+    <color name="bg_deep">#FF070B14</color>
+    <color name="bg_deep_alt">#FF0D1526</color>
+
+    <!-- 기존 이름 유지 (테마/호환용) -->
+    <color name="surface">#FF101A2C</color>
+    <color name="surface_elevated">#FF1B2942</color>
+    <color name="card_stroke">#33FFFFFF</color>
+
+    <!-- 텍스트 -->
+    <color name="text_primary">#FFF4F9FF</color>
+    <color name="text_secondary">#FFA9BDD3</color>
+    <color name="chip_selected_text">#FF0B2238</color>
+
+    <!-- 포인트 컬러 -->
+    <color name="accent_blue">#FF38BDF8</color>
+    <color name="accent_blue_dark">#FF2563EB</color>
+    <color name="accent_indigo">#FF6366F1</color>
+    <color name="accent_cyan">#FF2DD4BF</color>
+    <color name="accent_green">#FF30D158</color>
+    <color name="pane_left">#332DD4BF</color>
+    <color name="pane_right">#336366F1</color>
+    <color name="warning">#FFFFD166</color>
+    <color name="danger">#FFFF6B6B</color>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
-    <color name="icon_bg">#FF0F1216</color>
+    <color name="icon_bg">#FF070B14</color>
 </resources>

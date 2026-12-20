@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 보조 버튼(편집·삭제·타이밍 설정·맞바꾸기·좌우/상하): 투명도 있는 유리 필 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFFFFF">
+    <item>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#33FFFFFF"
+                        android:endColor="#1FFFFFFF"
+                        android:startColor="#4DFFFFFF" />
+                    <corners android:radius="999dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="1.2dp"
+                android:left="1.2dp"
+                android:right="1.2dp"
+                android:top="1.2dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#1FFFFFFF"
+                        android:endColor="#12FFFFFF"
+                        android:startColor="#2EFFFFFF" />
+                    <corners android:radius="999dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>
