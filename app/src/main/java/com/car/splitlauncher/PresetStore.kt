@@ -21,6 +21,9 @@ object PresetStore {
     private const val KEY_DRAG_DURATION = "drag_duration_ms"
     private const val KEY_AUTO_DRAG_RATIO = "auto_drag_ratio"
 
+    // v1.3.0 첫 실행 안내(접근성 설정 폴백 다이얼로그)를 한 번만 보여 주기 위한 키
+    private const val KEY_SEEN_V13_ONBOARDING = "seen_v13_onboarding"
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -78,6 +81,13 @@ object PresetStore {
 
     fun findPreset(context: Context, id: String): Preset? =
         loadPresets(context).firstOrNull { it.id == id }
+
+    fun hasSeenV13Onboarding(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SEEN_V13_ONBOARDING, false)
+
+    fun markV13OnboardingSeen(context: Context) {
+        prefs(context).edit().putBoolean(KEY_SEEN_V13_ONBOARDING, true).apply()
+    }
 
     fun loadTiming(context: Context): TimingSettings {
         val p = prefs(context)

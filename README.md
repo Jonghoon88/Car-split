@@ -6,8 +6,26 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.2.0 (Pickle Minimal Dark UI)**
-- 설치 파일: GitHub Releases `v1.2.0` → `CarSplit-v1.2.0-dark.apk`
+- 버전: **v1.3.0 (BYD DiLink 대응)**
+- 설치 파일: GitHub Releases `v1.3.0` → `CarSplit-v1.3.0-dark.apk`
+
+## v1.3.0 변경 — BYD DiLink 대응
+
+BYD DiLink(안드로이드 10) 헤드유닛은 시스템 설정에서 접근성 메뉴와 `ACTION_ACCESSIBILITY_SETTINGS` 인텐트를 숨겨 두어,
+v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습니다. UI 디자인(피클 매트 다크)은 그대로 유지하면서 다음을 추가했습니다.
+
+1. **접근성 없이 분할 실행 폴백 (`FallbackSplitLauncher`)**
+   - 접근성 서비스가 꺼져 있어도 `▶ 실행`을 막지 않고 직접 다중창 인텐트로 2분할을 시도합니다.
+   - 1단계: 왼쪽/위 앱을 `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TOP`으로 실행
+   - 2단계: 짧은 지연(타이밍 설정의 `분할화면 진입 대기`) 후 오른쪽/아래 앱을
+     `FLAG_ACTIVITY_LAUNCH_ADJACENT | FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK`(+ `ActivityOptions.makeBasic()`)로 실행
+   - 3단계: `launchBounds`가 지원되는 기기에서는 비율에 맞는 좌/우·상/하 `Rect`도 보조 옵션으로 시도(try/catch)
+   - 접근성이 켜져 있으면 기존 `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN` + `dispatchGesture` 흐름을 그대로 사용합니다.
+2. **`권한 켜기` 다단계 폴백 + `ADB 명령어 복사` 다이얼로그**
+   - `ACTION_ACCESSIBILITY_SETTINGS` 실패 시 `Settings$AccessibilitySettingsActivity` → `SubSettings`(`:settings:show_fragment=AccessibilitySettings`) → `ACTION_APPLICATION_DETAILS_SETTINGS` → `ACTION_SETTINGS` 순으로 시도
+   - 직접 접근성 화면이 열리지 않으면 피클 다크 톤 다이얼로그 안내: 설명, `ADB 명령어 복사`, `설정(앱 정보) 열기`, `접근성 없이 먼저 써 보기`
+   - 복사되는 명령: `adb shell settings put secure enabled_accessibility_services com.car.splitlauncher/com.car.splitlauncher.SplitScreenService && adb shell settings put secure accessibility_enabled 1`
+3. **첫 실행 1회 안내** — SharedPreferences `seen_v13_onboarding` 미설정이고 접근성이 꺼져 있을 때 위 다이얼로그를 한 번만 표시
 
 ## 디자인 — Pickle Minimal Dark UI
 
@@ -53,9 +71,10 @@
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.2.0`)에서 `CarSplit-v1.2.0-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0·v1.1.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
+1. GitHub Releases(`v1.3.0`)에서 `CarSplit-v1.3.0-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0·v1.1.0·v1.2.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
 2. 앱 실행 → `권한 켜기` → 목록에서 `차량 2분할 화면 나누기` 서비스 켜기
+   - DiLink에서 접근성 메뉴가 숨겨져 열리지 않으면 안내 다이얼로그의 `ADB 명령어 복사`를 사용하거나, 접근성 없이 그대로 `실행`을 눌러 보세요.
 3. 프리셋 `실행`을 누르고, 기기에 맞게 `타이밍 설정`과 비율을 조절
 
 ## 빌드

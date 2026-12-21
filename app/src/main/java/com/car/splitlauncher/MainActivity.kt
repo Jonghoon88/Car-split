@@ -1,6 +1,11 @@
 package com.car.splitlauncher
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -21,6 +26,18 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val MISSING_LABEL = "미설치 앱"
+
+        private const val SETTINGS_PACKAGE = "com.android.settings"
+        private const val ACCESSIBILITY_SETTINGS_ACTIVITY =
+            "com.android.settings.Settings\$AccessibilitySettingsActivity"
+        private const val SUB_SETTINGS_ACTIVITY = "com.android.settings.SubSettings"
+        private const val EXTRA_SHOW_FRAGMENT = ":settings:show_fragment"
+        private const val ACCESSIBILITY_SETTINGS_FRAGMENT =
+            "com.android.settings.accessibility.AccessibilitySettings"
+
+        /** 접근성이 숨겨진 BYD DiLink 등에서 PC(ADB)로 서비스를 켤 때 쓰는 정확한 2줄 명령 */
+        const val ADB_COMMAND =
+            "adb shell settings put secure enabled_accessibility_services com.car.splitlauncher/com.car.splitlauncher.SplitScreenService && adb shell settings put secure accessibility_enabled 1"
     }
 
     private lateinit var presetContainer: LinearLayout
@@ -46,6 +63,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, PresetEditorActivity::class.java))
         }
         findViewById<TextView>(R.id.btnTiming).setOnClickListener { showTimingDialog() }
+
+        maybeShowFirstRunGuide()
     }
 
     override fun onResume() {
@@ -54,12 +73,106 @@ class MainActivity : AppCompatActivity() {
         renderPresets()
     }
 
+    /**
+     * 접근성 설정 화면 열기 — 다단계 폴백.
+     * 1) 표준 ACTION_ACCESSIBILITY_SETTINGS
+     * 2) Settings$AccessibilitySettingsActivity 컴포넌트 직접 실행
+     * 3) SubSettings + :settings:show_fragment = AccessibilitySettings
+     * 위 경로로 직접 접근성 화면이 열리지 않으면
+     * 4) ACTION_APPLICATION_DETAILS_SETTINGS → ACTION_SETTINGS 를 시도하고
+     *    BYD DiLink 용 안내(ADB 명령어 복사) 다이얼로그를 띄운다.
+     */
     private fun openAccessibilitySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        // 1) 표준 접근성 설정 인텐트
+        if (tryStartSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
             Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        // 2) AccessibilitySettingsActivity 직접 컴포넌트
+        val accessibilityComponent = Intent().setComponent(
+            ComponentName(SETTINGS_PACKAGE, ACCESSIBILITY_SETTINGS_ACTIVITY)
+        )
+        if (tryStartSettings(accessibilityComponent)) {
+            Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        // 3) SubSettings + show_fragment
+        val subSettings = Intent()
+            .setComponent(ComponentName(SETTINGS_PACKAGE, SUB_SETTINGS_ACTIVITY))
+            .putExtra(EXTRA_SHOW_FRAGMENT, ACCESSIBILITY_SETTINGS_FRAGMENT)
+        if (tryStartSettings(subSettings)) {
+            Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        // 직접 접근성 화면을 열지 못함 → 앱 정보(또는 시스템 설정)로 폴백하고 안내 다이얼로그 표시
+        if (!openApplicationDetails()) {
+            tryStartSettings(Intent(Settings.ACTION_SETTINGS))
+        }
+        showAccessibilityFallbackDialog()
+    }
+
+    private fun tryStartSettings(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
         } catch (_: Exception) {
-            Toast.makeText(this, "접근성 설정 화면을 열 수 없습니다.", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
+    /** 4) Settings.ACTION_APPLICATION_DETAILS_SETTINGS (본 앱) */
+    private fun openApplicationDetails(): Boolean {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        return tryStartSettings(intent)
+    }
+
+    /** 첫 실행(v1.3.0) 1회 안내 — 접근성이 꺼져 있으면 안내 다이얼로그를 한 번만 띄운다. */
+    private fun maybeShowFirstRunGuide() {
+        if (PresetStore.hasSeenV13Onboarding(this)) return
+        PresetStore.markV13OnboardingSeen(this)
+        if (!SplitScreenService.isEnabled(this)) {
+            showAccessibilityFallbackDialog()
+        }
+    }
+
+    /** 피클 매트 다크 톤의 BYD DiLink 대응 안내 다이얼로그 */
+    private fun showAccessibilityFallbackDialog() {
+        if (isFinishing || isDestroyed) return
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_accessibility_fallback, null)
+        view.findViewById<TextView>(R.id.tvAdbCommand).text = ADB_COMMAND
+
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
+            .setView(view)
+            .create()
+
+        view.findViewById<TextView>(R.id.btnCopyAdb).setOnClickListener {
+            copyAdbCommand()
+        }
+        view.findViewById<TextView>(R.id.btnOpenAppDetails).setOnClickListener {
+            if (!openApplicationDetails()) {
+                if (!tryStartSettings(Intent(Settings.ACTION_SETTINGS))) {
+                    Toast.makeText(this, "설정 화면을 열 수 없습니다.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            dialog.dismiss()
+        }
+        view.findViewById<TextView>(R.id.btnContinueWithout).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
+    private fun copyAdbCommand() {
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("CarSplit ADB 명령어", ADB_COMMAND))
+            Toast.makeText(this, "ADB 명령어를 복사했습니다.", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "ADB 명령어를 복사하지 못했습니다.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -74,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvAccessibilityStatus.text = "접근성 권한 꺼짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
-            tvAccessibilityHint.text = "분할화면 자동 실행을 위해 '차량 2분할' 접근성 서비스를 켜야 합니다."
+            tvAccessibilityHint.text = "접근성 없이도 ▶ 실행으로 2분할을 시도합니다. 자동 비율 조절을 쓰려면 서비스를 켜세요."
             btnOpenAccessibility.text = "권한 켜기"
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
             statusDot.setBackgroundResource(R.drawable.dot_off)
@@ -152,12 +265,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runPreset(preset: Preset) {
-        if (!SplitScreenService.isEnabled(this)) {
-            Toast.makeText(this, "먼저 접근성 권한을 켜 주세요.", Toast.LENGTH_LONG).show()
-            openAccessibilitySettings()
-            return
-        }
-
         val leftOk = AppRepository.isInstalled(this, preset.leftPackage)
         val rightOk = AppRepository.isInstalled(this, preset.rightPackage)
         if (!leftOk || !rightOk) {
@@ -176,15 +283,20 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val started = SplitScreenService.requestSplit(this, preset)
-        if (!started) {
-            Toast.makeText(
-                this,
-                "접근성 서비스가 준비되지 않았습니다. 접근성 설정에서 '차량 2분할'을 껐다가 다시 켜 주세요.",
-                Toast.LENGTH_LONG
-            ).show()
+        // 접근성 서비스가 켜져 있으면 기존 흐름(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN + dispatchGesture) 그대로
+        if (SplitScreenService.isEnabled(this)) {
+            val started = SplitScreenService.requestSplit(this, preset)
+            if (started) {
+                Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
+        // 접근성 꺼짐(또는 서비스 미연결) → 직접 다중창 인텐트로 2분할 실행 시도
+        if (FallbackSplitLauncher.launch(this, preset)) {
+            Toast.makeText(this, "접근성 없이 2분할 실행을 시도했습니다.", Toast.LENGTH_LONG).show()
         } else {
-            Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "앱을 실행할 수 없습니다. 설치 상태를 확인해 주세요.", Toast.LENGTH_LONG).show()
         }
     }
 
