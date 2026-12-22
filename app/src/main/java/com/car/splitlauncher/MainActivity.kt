@@ -43,9 +43,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var presetContainer: LinearLayout
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvAccessibilityHint: TextView
+    private lateinit var tvAdbBadge: TextView
     private lateinit var btnOpenAccessibility: TextView
+    private lateinit var btnAdbConnect: TextView
     private lateinit var statusDotContainer: FrameLayout
     private lateinit var statusDot: View
+
+    /** 앱 내장 ADB 연결 작업이 진행 중인지 (중복 실행 방지) */
+    @Volatile
+    private var adbConnecting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,11 +60,14 @@ class MainActivity : AppCompatActivity() {
         presetContainer = findViewById(R.id.presetContainer)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvAccessibilityHint = findViewById(R.id.tvAccessibilityHint)
+        tvAdbBadge = findViewById(R.id.tvAdbBadge)
         btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
+        btnAdbConnect = findViewById(R.id.btnAdbConnect)
         statusDotContainer = findViewById(R.id.statusDotContainer)
         statusDot = findViewById(R.id.statusDot)
 
         btnOpenAccessibility.setOnClickListener { openAccessibilitySettings() }
+        btnAdbConnect.setOnClickListener { startAdbConnect() }
         findViewById<TextView>(R.id.btnAddPreset).setOnClickListener {
             startActivity(Intent(this, PresetEditorActivity::class.java))
         }
@@ -69,7 +78,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshAccessibilityCard()
+        // ADB 인증 대기 중에는(차량 허용 팝업을 기다리는 동안) 안내 문구를 덮어쓰지 않는다
+        if (!adbConnecting) refreshAccessibilityCard()
         renderPresets()
     }
 
@@ -149,6 +159,10 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .create()
 
+        view.findViewById<TextView>(R.id.btnFallbackAdb).setOnClickListener {
+            dialog.dismiss()
+            startAdbConnect()
+        }
         view.findViewById<TextView>(R.id.btnCopyAdb).setOnClickListener {
             copyAdbCommand()
         }
@@ -176,8 +190,114 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // v1.4.0 — 앱 내장 ADB 클라이언트로 루프백(127.0.0.1:5555) 인증 → 접근성 자동 활성화
+    // ---------------------------------------------------------------------
+
+    private fun isAccessibilityOn(): Boolean =
+        SplitScreenService.isEnabled(this) || AdbConnector.isRecentlyEnabled()
+
+    /** `ADB 연결 및 인증` 버튼: 저장된 주소(기본 127.0.0.1:5555)로 백그라운드 연결을 시작한다. */
+    private fun startAdbConnect() {
+        if (adbConnecting) return
+        val endpoint = PresetStore.loadAdbEndpoint(this)
+        adbConnecting = true
+        showAdbConnectingUi(endpoint)
+
+        Thread({
+            val result = AdbConnector.connectAndEnable(applicationContext, endpoint.host, endpoint.port)
+            runOnUiThread {
+                adbConnecting = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                resetAdbButton()
+                when (result) {
+                    is AdbConnector.Result.Success -> handleAdbSuccess(result)
+                    is AdbConnector.Result.Failure -> {
+                        refreshAccessibilityCard()
+                        showAdbFailureDialog(result)
+                    }
+                }
+            }
+        }, "carsplit-adb-connect").start()
+    }
+
+    private fun showAdbConnectingUi(endpoint: AdbConnector.Endpoint) {
+        btnAdbConnect.isEnabled = false
+        btnAdbConnect.isClickable = false
+        btnAdbConnect.alpha = 0.55f
+        btnAdbConnect.text = "ADB 인증 대기 중…"
+        tvAccessibilityHint.text =
+            "차량 ADB(${endpoint.display()})에 연결하는 중…\n차량 화면에 『USB 디버깅을 허용하시겠습니까?』 팝업이 뜨면 『항상 허용』을 눌러 주세요."
+    }
+
+    private fun resetAdbButton() {
+        btnAdbConnect.isEnabled = true
+        btnAdbConnect.isClickable = true
+        btnAdbConnect.alpha = 1f
+        btnAdbConnect.text = "ADB 연결 및 인증"
+    }
+
+    private fun handleAdbSuccess(result: AdbConnector.Result.Success) {
+        PresetStore.saveAdbEndpoint(this, result.endpoint.host, result.endpoint.port)
+        PresetStore.setAdbVerified(this, true)
+        refreshAccessibilityCard()
+        Toast.makeText(this, "ADB 인증 완료 · 접근성 권한을 켰습니다.", Toast.LENGTH_LONG).show()
+        // 시스템 설정 반영이 조금 늦게 올 수 있어 한 번 더 새로고침
+        window.decorView.postDelayed({
+            if (!isFinishing && !isDestroyed && !adbConnecting) refreshAccessibilityCard()
+        }, 700L)
+    }
+
+    /** 실패 시 원인·해결 안내 + 차량 IP/포트 직접 입력칸이 있는 매트 다크 다이얼로그 */
+    private fun showAdbFailureDialog(failure: AdbConnector.Result.Failure) {
+        if (isFinishing || isDestroyed) return
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_adb_connect, null)
+        view.findViewById<TextView>(R.id.tvAdbDialogTitle).text = failure.title
+        view.findViewById<TextView>(R.id.tvAdbDialogReason).text = failure.reason
+        view.findViewById<TextView>(R.id.tvAdbDialogGuide).text =
+            failure.guide.mapIndexed { index, line -> "${index + 1}. $line" }.joinToString("\n")
+        val tvDetail = view.findViewById<TextView>(R.id.tvAdbDialogDetail)
+        if (failure.technicalDetail.isBlank()) {
+            tvDetail.visibility = View.GONE
+        } else {
+            tvDetail.text = failure.technicalDetail
+        }
+
+        val etHost = view.findViewById<EditText>(R.id.etAdbHost)
+        val etPort = view.findViewById<EditText>(R.id.etAdbPort)
+        etHost.setText(failure.endpoint.host)
+        etPort.setText(failure.endpoint.port.toString())
+
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
+            .setView(view)
+            .create()
+
+        view.findViewById<TextView>(R.id.btnAdbRetry).setOnClickListener {
+            val host = etHost.text.toString().trim().ifEmpty { AdbConnector.DEFAULT_HOST }
+            val port = etPort.text.toString().trim().toIntOrNull() ?: AdbConnector.DEFAULT_PORT
+            if (host.contains(' ') || host.contains('\n')) {
+                Toast.makeText(this, "주소는 공백 없이 입력해 주세요.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (port !in 1..65535) {
+                Toast.makeText(this, "포트는 1~65535 사이 숫자로 입력해 주세요.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            PresetStore.saveAdbEndpoint(this, host, port)
+            dialog.dismiss()
+            startAdbConnect()
+        }
+        view.findViewById<TextView>(R.id.btnAdbDialogClose).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
     private fun refreshAccessibilityCard() {
-        if (SplitScreenService.isEnabled(this)) {
+        val adbVerified = PresetStore.isAdbVerified(this)
+        tvAdbBadge.visibility = if (adbVerified) View.VISIBLE else View.GONE
+
+        if (isAccessibilityOn()) {
             tvAccessibilityStatus.text = "접근성 권한 켜짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
             tvAccessibilityHint.text = "차량 2분할 화면 나누기 서비스가 준비되었습니다."
@@ -187,7 +307,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvAccessibilityStatus.text = "접근성 권한 꺼짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
-            tvAccessibilityHint.text = "접근성 없이도 ▶ 실행으로 2분할을 시도합니다. 자동 비율 조절을 쓰려면 서비스를 켜세요."
+            tvAccessibilityHint.text =
+                "『ADB 연결 및 인증』을 누르면 차량 화면 팝업 한 번으로 접근성 서비스를 켤 수 있어요. 접근성 없이도 ▶ 실행은 동작합니다."
             btnOpenAccessibility.text = "권한 켜기"
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
             statusDot.setBackgroundResource(R.drawable.dot_off)
@@ -284,7 +405,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 접근성 서비스가 켜져 있으면 기존 흐름(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN + dispatchGesture) 그대로
-        if (SplitScreenService.isEnabled(this)) {
+        if (isAccessibilityOn()) {
             val started = SplitScreenService.requestSplit(this, preset)
             if (started) {
                 Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()

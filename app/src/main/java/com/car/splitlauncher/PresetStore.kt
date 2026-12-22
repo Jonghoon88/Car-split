@@ -24,6 +24,11 @@ object PresetStore {
     // v1.3.0 첫 실행 안내(접근성 설정 폴백 다이얼로그)를 한 번만 보여 주기 위한 키
     private const val KEY_SEEN_V13_ONBOARDING = "seen_v13_onboarding"
 
+    // v1.4.0 자체 ADB 연결 설정 (주소·포트, 마지막 인증 성공 여부)
+    private const val KEY_ADB_HOST = "adb_host"
+    private const val KEY_ADB_PORT = "adb_port"
+    private const val KEY_ADB_VERIFIED = "adb_verified"
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -87,6 +92,36 @@ object PresetStore {
 
     fun markV13OnboardingSeen(context: Context) {
         prefs(context).edit().putBoolean(KEY_SEEN_V13_ONBOARDING, true).apply()
+    }
+
+    /** ADB 연결에 쓸 마지막 주소(기본 127.0.0.1) */
+    fun loadAdbHost(context: Context): String {
+        val host = prefs(context).getString(KEY_ADB_HOST, AdbConnector.DEFAULT_HOST)
+        return host?.trim()?.takeIf { it.isNotEmpty() } ?: AdbConnector.DEFAULT_HOST
+    }
+
+    /** ADB 연결에 쓸 마지막 포트(기본 5555) */
+    fun loadAdbPort(context: Context): Int {
+        val port = prefs(context).getInt(KEY_ADB_PORT, AdbConnector.DEFAULT_PORT)
+        return if (port in 1..65535) port else AdbConnector.DEFAULT_PORT
+    }
+
+    fun loadAdbEndpoint(context: Context): AdbConnector.Endpoint =
+        AdbConnector.Endpoint(loadAdbHost(context), loadAdbPort(context))
+
+    fun saveAdbEndpoint(context: Context, host: String, port: Int) {
+        prefs(context).edit()
+            .putString(KEY_ADB_HOST, host)
+            .putInt(KEY_ADB_PORT, port)
+            .apply()
+    }
+
+    /** ADB 인증에 성공한 적이 있는지 (상태 배지 'ADB 인증됨' 표시용) */
+    fun isAdbVerified(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ADB_VERIFIED, false)
+
+    fun setAdbVerified(context: Context, verified: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ADB_VERIFIED, verified).apply()
     }
 
     fun loadTiming(context: Context): TimingSettings {

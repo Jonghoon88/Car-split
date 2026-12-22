@@ -27,16 +27,30 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="3dp"
-            android:text="BYD DiLink 등 일부 차량 헤드유닛은 시스템 설정에서 접근성 메뉴를 숨겨 두기도 합니다.\n접근성 없이도 ▶ 실행을 누르면 2분할 실행을 바로 시도합니다."
+            android:text="BYD DiLink 등 일부 차량 헤드유닛은 시스템 설정에서 접근성 메뉴를 숨겨 두기도 합니다.\n이 앱에 내장된 ADB 클라이언트로 차량 화면의 허용 팝업만 한 번 누르면 접근성 서비스를 바로 켤 수 있어요."
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/btnFallbackAdb"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_glass_run_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="ADB 연결 및 인증"
+            android:textColor="@color/btn_primary_text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:lineSpacingExtra="2dp"
-            android:text="접근성 권한을 켜려면 PC에서 ADB 명령어를 실행하거나, 설정(앱 정보)에서 직접 켜 보세요."
+            android:text="PC가 있다면 아래 ADB 명령어를 복사해 직접 실행하거나, 설정(앱 정보)에서 접근성을 찾아 켜 볼 수도 있어요."
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -58,15 +72,15 @@
         <TextView
             android:id="@+id/btnCopyAdb"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_glass_run_pill"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_glass_pill_button"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="ADB 명령어 복사"
-            android:textColor="@color/btn_primary_text"
-            android:textSize="16sp"
+            android:text="PC용 ADB 명령어 복사"
+            android:textColor="@color/btn_secondary_text"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
