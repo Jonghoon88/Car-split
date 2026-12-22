@@ -33,7 +33,7 @@
                 <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:contentDescription="차량 2분할 아이콘"
+                    android:contentDescription="CarSplit 아이콘"
                     android:src="@drawable/ic_launcher_foreground" />
             </FrameLayout>
 
@@ -48,7 +48,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.01"
-                    android:text="차량 2분할"
+                    android:text="CarSplit"
                     android:textColor="@color/text_primary"
                     android:textSize="26sp"
                     android:textStyle="bold" />
@@ -154,7 +154,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
                         android:lineSpacingExtra="2dp"
-                        android:text="분할화면 자동 실행을 위해 '차량 2분할' 접근성 서비스를 켜야 합니다."
+                        android:text="분할화면 자동 실행을 위해 'CarSplit 화면 나누기' 접근성 서비스를 켜야 합니다."
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>

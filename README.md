@@ -1,4 +1,4 @@
-# 차량 2분할 (CarSplit)
+# CarSplit (차량 2분할 런처)
 
 안드로이드 10(API 29) 기반 차량 헤드유닛에서 두 앱을 나란히 띄우는 **2분할 런처**입니다.
 앱 조합과 분할 비율을 차 안에서 직접 고르고 저장할 수 있습니다.
@@ -6,8 +6,16 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.0 (자체 ADB 연결 및 인증)**
-- 설치 파일: GitHub Releases `v1.4.0` → `CarSplit-v1.4.0-dark.apk`
+- 버전: **v1.4.1 (앱 이름·아이콘 변경)**
+- 설치 파일: GitHub Releases `v1.4.1` → `CarSplit-v1.4.1-dark.apk`
+
+## v1.4.1 변경 — 앱 이름 `CarSplit` · 네온 분할 아이콘
+
+- **앱 이름 통일**: 런처 라벨·앱 내부 제목을 `CarSplit`으로 변경(접근성 서비스 라벨 `CarSplit 화면 나누기`, 설명·안내 문구도 `CarSplit` 기준으로 정리). 패키지·클래스·리소스 ID·저장 키는 그대로입니다.
+- **새 런처 아이콘**: 다크 네이비(`#0F1620`) 배경 + 네온 민트·시안 라인 지도/음악 분할 심볼.
+  - 어댑티브 아이콘(`mipmap-anydpi-v26/ic_launcher.xml`·`ic_launcher_round.xml`): 단색 배경 `ic_launcher_background` + 투명 전경 `ic_launcher_foreground`(108dp 캔버스, 심볼이 중앙 66% 안전 영역 반경 30dp 안에 들어오도록 배치) → BYD DiLink 등 원형 마스킹 런처에서도 잘리지 않습니다.
+  - 레거시 PNG: `mipmap-{mdpi..xxxhdpi}/ic_launcher.png`(48~192px)와 안티에일리어싱 원형 마스크를 적용한 `ic_launcher_round.png`.
+  - 원형 미리보기: `downloads/carsplit-icon-4-circle-preview.png`(512×600).
 
 ## v1.4.0 변경 — 자체 ADB 연결 및 인증
 
@@ -60,7 +68,7 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 - **비율 미리보기 패널** (`bg_preview_container/first/second.xml`, `bg_glass_preview_handle.xml`): 컨테이너 `#111317`(`#262A33`), 왼쪽/위 `#242830`(`#343A46`), 오른쪽/아래 `#1A1D24`(`#2B303A`), 중앙 핸들 `#E5E7EB` 캡슐.
 - **커스텀 SeekBar** (`progress_glass_track.xml`, `thumb_glass.xml`): 트랙 `#262930`, 진행 바 `#F3F4F6`, 썸 `#FFFFFF` 원 + `#0D0F12` 테두리.
 - **`+ 새 조합 추가` 플로팅 캡슐** (`bg_glass_add_pill.xml`): `#E61C1F25` + 미세 `#33FFFFFF` 테두리 + `#F3F4F6` 글자.
-- **런처 아이콘** (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`): `#0D0F12` 배경 위 라운드 화이트(`#F3F4F6`) + 다크(`#343944`) 분할 패널.
+- **런처 아이콘**: `#0F1620` 배경 위 네온 민트·시안 라인 지도+음악 분할 심볼(`ic_launcher_background.xml`, `drawable-*/ic_launcher_foreground.png`, `mipmap-*/ic_launcher*.png`).
 - **화면 구성**: 메인 화면은 상태 카드 + 프리셋 카드(아이콘 그룹·조합 이름·앱 이름·비율/방향 칩·`▶ 실행`·`편집`·`삭제`). 편집 화면은 세로(기본)와 가로(`layout-land`) 2단 구성을 모두 제공합니다.
 
 ## 주요 기능
@@ -88,8 +96,8 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.0`)에서 `CarSplit-v1.4.0-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.3.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.1`)에서 `CarSplit-v1.4.1-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
 2. 앱 실행 → **`ADB 연결 및 인증`** 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.

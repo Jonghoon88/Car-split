@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 런처 아이콘 배경: #0D0F12 단색 -->
+<!-- 런처 아이콘 배경: 원본 아이콘 코너에서 샘플링한 #0F1620 단색 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#FF0D0F12" />
+    <solid android:color="#FF0F1620" />
 </shape>

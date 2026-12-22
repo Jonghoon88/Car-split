@@ -179,7 +179,7 @@ object AdbConnector {
                     endpoint,
                     title = "접근성 설정이 반영되지 않았어요",
                     reason = if (!reflected) {
-                        "명령은 전달됐지만 차량 설정에 '차량 2분할 화면 나누기' 서비스가 아직 보이지 않습니다."
+                        "명령은 전달됐지만 차량 설정에 'CarSplit 화면 나누기' 서비스가 아직 보이지 않습니다."
                     } else {
                         "서비스는 추가됐지만 접근성 스위치(accessibility_enabled)가 켜진 상태로 읽히지 않습니다."
                     },

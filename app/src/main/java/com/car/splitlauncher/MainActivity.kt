@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private fun openAccessibilitySettings() {
         // 1) 표준 접근성 설정 인텐트
         if (tryStartSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
-            Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "목록에서 'CarSplit 화면 나누기' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
             return
         }
         // 2) AccessibilitySettingsActivity 직접 컴포넌트
@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
             ComponentName(SETTINGS_PACKAGE, ACCESSIBILITY_SETTINGS_ACTIVITY)
         )
         if (tryStartSettings(accessibilityComponent)) {
-            Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "목록에서 'CarSplit 화면 나누기' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
             return
         }
         // 3) SubSettings + show_fragment
@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity() {
             .setComponent(ComponentName(SETTINGS_PACKAGE, SUB_SETTINGS_ACTIVITY))
             .putExtra(EXTRA_SHOW_FRAGMENT, ACCESSIBILITY_SETTINGS_FRAGMENT)
         if (tryStartSettings(subSettings)) {
-            Toast.makeText(this, "목록에서 '차량 2분할' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "목록에서 'CarSplit 화면 나누기' 서비스를 찾아 켜 주세요.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         if (isAccessibilityOn()) {
             tvAccessibilityStatus.text = "접근성 권한 켜짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
-            tvAccessibilityHint.text = "차량 2분할 화면 나누기 서비스가 준비되었습니다."
+            tvAccessibilityHint.text = "CarSplit 화면 나누기 서비스가 준비되었습니다."
             btnOpenAccessibility.text = "설정 열기"
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot)
             statusDot.setBackgroundResource(R.drawable.dot_on)
