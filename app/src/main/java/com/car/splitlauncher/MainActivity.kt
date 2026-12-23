@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -38,6 +39,15 @@ class MainActivity : AppCompatActivity() {
         /** 접근성이 숨겨진 BYD DiLink 등에서 PC(ADB)로 서비스를 켤 때 쓰는 정확한 2줄 명령 */
         const val ADB_COMMAND =
             "adb shell settings put secure enabled_accessibility_services com.car.splitlauncher/com.car.splitlauncher.SplitScreenService && adb shell settings put secure accessibility_enabled 1"
+
+        /** ADB로 접근성을 조용히 다시 켠 뒤 시스템이 서비스를 바인딩할 때까지 기다리는 시간 */
+        private const val SERVICE_BIND_WAIT_MS = 2000L
+
+        /** 설정 목록에는 있지만 아직 바인딩 전일 수 있을 때 먼저 기다려 보는 시간 */
+        private const val INITIAL_BIND_WAIT_MS = 400L
+
+        /** 서비스 바인딩 확인 폴링 간격 */
+        private const val SPLIT_POLL_INTERVAL_MS = 80L
     }
 
     private lateinit var presetContainer: LinearLayout
@@ -52,6 +62,10 @@ class MainActivity : AppCompatActivity() {
     /** 앱 내장 ADB 연결 작업이 진행 중인지 (중복 실행 방지) */
     @Volatile
     private var adbConnecting = false
+
+    /** `▶ 실행`의 ADB 복구·2분할 작업이 진행 중인지 (중복 실행 방지) */
+    @Volatile
+    private var runInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -307,8 +321,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvAccessibilityStatus.text = "접근성 권한 꺼짐"
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
-            tvAccessibilityHint.text =
+            tvAccessibilityHint.text = if (adbVerified) {
+                "『▶ 실행』을 누르면 저장된 ADB 키로 접근성 권한을 조용히 다시 켜고, 그래도 안 되면 ADB로 직접 2분할합니다."
+            } else {
                 "『ADB 연결 및 인증』을 누르면 차량 화면 팝업 한 번으로 접근성 서비스를 켤 수 있어요. 접근성 없이도 ▶ 실행은 동작합니다."
+            }
             btnOpenAccessibility.text = "권한 켜기"
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
             statusDot.setBackgroundResource(R.drawable.dot_off)
@@ -404,16 +421,89 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // 접근성 서비스가 켜져 있으면 기존 흐름(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN + dispatchGesture) 그대로
-        if (isAccessibilityOn()) {
-            val started = SplitScreenService.requestSplit(this, preset)
-            if (started) {
-                Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
-                return
-            }
+        if (runInProgress) return
+
+        // 1) 접근성 서비스가 실제로 살아 있으면 기존 흐름 그대로
+        //    (GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN + dispatchGesture)
+        if (SplitScreenService.instance != null && SplitScreenService.requestSplit(this, preset)) {
+            Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+            return
         }
 
-        // 접근성 꺼짐(또는 서비스 미연결) → 직접 다중창 인텐트로 2분할 실행 시도
+        // 2) 접근성이 꺼졌거나 바인딩이 끊겼고 ADB 인증 기록(또는 저장된 키)이 있으면
+        //    팝업 없이 조용히 접근성을 다시 켜고 → 끝내 안 붙으면 ADB 셸로 직접 2분할
+        val endpoint = PresetStore.loadAdbEndpoint(this)
+        if (AdbConnector.hasStoredKey(this) || PresetStore.isAdbVerified(this)) {
+            runInProgress = true
+            Toast.makeText(this, "ADB로 접근성 권한을 다시 켜는 중…", Toast.LENGTH_SHORT).show()
+            Thread({
+                val outcome = restoreAccessibilityAndSplit(preset, endpoint)
+                runOnUiThread {
+                    runInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    when (outcome) {
+                        AdbRunOutcome.SERVICE -> {
+                            if (SplitScreenService.requestSplit(this, preset)) {
+                                Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+                            } else {
+                                launchFallbackWithoutAccessibility(preset)
+                            }
+                        }
+                        AdbRunOutcome.ADB_SPLIT -> {
+                            Toast.makeText(this, "ADB로 2분할을 실행했습니다.", Toast.LENGTH_SHORT).show()
+                        }
+                        AdbRunOutcome.INTENT_FALLBACK -> launchFallbackWithoutAccessibility(preset)
+                    }
+                    refreshAccessibilityCard()
+                }
+            }, "carsplit-adb-split").start()
+            return
+        }
+
+        // 3) ADB 정보가 없으면 설정 목록에 남아 있는 경우(바인딩 대기) pending 요청, 아니면 다중창 인텐트 폴백
+        if (SplitScreenService.isEnabled(this) && SplitScreenService.requestSplit(this, preset)) {
+            Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        launchFallbackWithoutAccessibility(preset)
+    }
+
+    private enum class AdbRunOutcome { SERVICE, ADB_SPLIT, INTENT_FALLBACK }
+
+    /**
+     * 작업 스레드에서 실행: 조용한 접근성 복구(팝업 없음, 짧은 타임아웃)
+     * → 서비스 바인딩을 잠깐 기다림 → 끝내 안 붙으면 ADB 셸로 직접 2분할.
+     */
+    private fun restoreAccessibilityAndSplit(preset: Preset, endpoint: AdbConnector.Endpoint): AdbRunOutcome {
+        val app = applicationContext
+        // 설정 목록에는 있는데 아직 바인딩 전일 수 있어 아주 짧게 먼저 기다려 본다
+        if (SplitScreenService.isEnabled(app) && waitForServiceInstance(INITIAL_BIND_WAIT_MS)) {
+            return AdbRunOutcome.SERVICE
+        }
+        val quiet = AdbConnector.ensureEnabledQuietly(app, endpoint.host, endpoint.port)
+        if (quiet is AdbConnector.QuietResult.Enabled && waitForServiceInstance(SERVICE_BIND_WAIT_MS)) {
+            return AdbRunOutcome.SERVICE
+        }
+        val split = AdbConnector.executeSplitViaAdb(app, endpoint.host, endpoint.port, preset)
+        return if (split.ok) AdbRunOutcome.ADB_SPLIT else AdbRunOutcome.INTENT_FALLBACK
+    }
+
+    /** 접근성 서비스가 바인딩되어 instance 가 생길 때까지 짧게 폴링한다 */
+    private fun waitForServiceInstance(timeoutMs: Long): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (SplitScreenService.instance != null) return true
+            try {
+                Thread.sleep(SPLIT_POLL_INTERVAL_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
+        return SplitScreenService.instance != null
+    }
+
+    private fun launchFallbackWithoutAccessibility(preset: Preset) {
         if (FallbackSplitLauncher.launch(this, preset)) {
             Toast.makeText(this, "접근성 없이 2분할 실행을 시도했습니다.", Toast.LENGTH_LONG).show()
         } else {

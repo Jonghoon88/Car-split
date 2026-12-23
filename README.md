@@ -6,8 +6,29 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.1 (앱 이름·아이콘 변경)**
-- 설치 파일: GitHub Releases `v1.4.1` → `CarSplit-v1.4.1-dark.apk`
+- 버전: **v1.4.2 (접근성 자동 복구 · ADB 셸 2분할 · ReVanced 우선)**
+- 설치 파일: GitHub Releases `v1.4.2` → `CarSplit-v1.4.2-dark.apk`
+
+## v1.4.2 변경 — 접근성 자동 복구 · ADB 셸 2분할 · ReVanced 우선
+
+BYD DiLink 실차 테스트(2026-12-23)에서 **ADB 인증은 성공했지만 DiLink가 접근성 권한을 유지하지 못해** `접근성 권한 꺼짐`으로 돌아가고, `FallbackSplitLauncher`가 좌/우 순서를 잘못 잡는 문제가 확인됐습니다. UI 디자인·색상·앱 이름·아이콘과 저장 데이터(프리셋·ADB 키)는 그대로 두고 내부 동작만 보강했습니다.
+
+1. **빠른 재연결 & 조용한 접근성 복구 (`AdbConnector.ensureEnabledQuietly`)**
+   - `ADB 인증됨` 상태(또는 저장된 `adbkey` 존재)에서 `▶ 실행` 직전에 접근성이 꺼져 있으면, 90초 허용 팝업 대기 없이 **짧은 타임아웃(connect 2.5초 / socket 5초)**으로 `127.0.0.1:5555`에 재연결해 `settings put secure enabled_accessibility_services ...` + `settings put secure accessibility_enabled 1`을 조용히 다시 켭니다.
+   - `enabled_accessibility_services`에 이미 우리 서비스가 들어 있는데도 시스템이 바인딩을 끊은 경우(DiLink가 흔히 이럼), **우리 서비스만 잠깐 빼고 250ms 뒤 다시 넣어 재바인딩**을 유도합니다(다른 접근성 서비스는 유지).
+   - 첫 `ADB 연결 및 인증`에서 허용 직후 `SocketTimeoutException: Read timed out`이 나면 **1초 뒤 짧은 타임아웃으로 한 번 자동 재시도**합니다. 이미 키가 승인됐다면 그대로 통과합니다.
+2. **ADB 셸 직접 2분할·비율 조절 폴백 (`AdbConnector.executeSplitViaAdb`, `SplitCommands`)**
+   - `▶ 실행` 시 **접근성 서비스가 살아 있으면 `SplitScreenService`가 먼저 실행**됩니다.
+   - 꺼져 있으면 조용히 다시 켜고 최대 2초까지 바인딩을 기다린 뒤, 그래도 **끝내 안 붙을 때만** ADB 셸로 직접 2분할을 시도합니다.
+     - `am start -n <왼쪽> --windowingMode 3 -f 0x10000000` (분할 기본) → 대기 → `am start -n <오른쪽> --windowingMode 4 -f 0x10001000` (분할 보조 + LAUNCH_ADJACENT)
+     - `--windowingMode`가 거부되면 일반 실행/`LAUNCH_ADJACENT` 플래그로 폴백합니다.
+     - 비율 자동 드래그가 켜져 있고 50%와 2% 이상 차이 나면 `input swipe`로 분할선을 목표 비율까지 끕니다.
+   - ADB까지 실패하면 기존 다중창 인텐트 폴백을 마지막 수단으로 씁니다.
+   - `SplitScreenService.dragSplitter()`에 로그를 추가하고 화면 가장자리 8% 안쪽으로 목표를 제한하는 안전한 보간 드래그를 유지했습니다.
+3. **ReVanced 앱 우선 처리 (`AppRepository`, `PresetStore`)**
+   - 앱 선택 목록에서 **`app.revanced.android.apps.youtube.music`**, **`app.revanced.android.youtube`** (그 밖의 `app.revanced.*`)가 일반 `com.google.android.youtube` · `com.google.android.apps.youtube.music`보다 위에 표시됩니다.
+   - 최초 설치 시 기본 샘플 프리셋은 ReVanced 유튜브뮤직이 설치돼 있으면 그것을 사용합니다. **이미 저장된 프리셋과 ADB RSA 키는 건드리지 않습니다.**
+4. **단위 테스트 추가**: `app/src/test` (JUnit) — 접근성 서비스 목록 병합/제거, 셸 명령 빌더, ReVanced 우선 정렬 등 9개.
 
 ## v1.4.1 변경 — 앱 이름 `CarSplit` · 네온 분할 아이콘
 
@@ -96,8 +117,8 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.1`)에서 `CarSplit-v1.4.1-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.4.0과 같은 패키지·같은 debug 서명이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합은 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.2`)에서 `CarSplit-v1.4.2-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.1과 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
 2. 앱 실행 → **`ADB 연결 및 인증`** 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.
@@ -109,5 +130,5 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 로컬(Gradle 8.7 + JDK 17 + Android SDK 34):
 
 ```
-gradle :app:assembleDebug --no-daemon
+gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```

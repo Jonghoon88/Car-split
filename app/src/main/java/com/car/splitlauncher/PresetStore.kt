@@ -32,20 +32,31 @@ object PresetStore {
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** 최초 실행 시 넣어 주는 기본 샘플 프리셋 */
-    fun defaultSamplePreset(): Preset = Preset(
-        id = "sample-naver-youtube-music",
-        name = "네이버지도 + 유튜브뮤직",
-        leftPackage = "com.nhn.android.nmap",
-        rightPackage = "com.google.android.apps.youtube.music",
-        ratio = 60,
-        vertical = false
-    )
+    /**
+     * 최초 실행 시 넣어 주는 기본 샘플 프리셋.
+     * ReVanced 유튜브뮤직이 설치돼 있으면 일반 유튜브뮤직보다 먼저 고른다 (v1.4.2).
+     * 이미 저장된 프리셋이 있는 경우에는 호출되지 않으므로 기존 조합은 그대로 보존된다.
+     */
+    fun defaultSamplePreset(context: Context): Preset {
+        val musicPackage = AppRepository.preferredPackage(
+            context,
+            AppRepository.REVANCED_YOUTUBE_MUSIC,
+            AppRepository.STANDARD_YOUTUBE_MUSIC
+        )
+        return Preset(
+            id = "sample-naver-youtube-music",
+            name = "네이버지도 + 유튜브뮤직",
+            leftPackage = "com.nhn.android.nmap",
+            rightPackage = musicPackage,
+            ratio = 60,
+            vertical = false
+        )
+    }
 
     fun loadPresets(context: Context): MutableList<Preset> {
         val p = prefs(context)
         if (!p.getBoolean(KEY_INITIALIZED, false)) {
-            val initial = mutableListOf(defaultSamplePreset())
+            val initial = mutableListOf(defaultSamplePreset(context))
             savePresets(context, initial)
             return initial
         }

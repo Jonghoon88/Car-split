@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
@@ -61,6 +62,12 @@ class SplitScreenService : AccessibilityService() {
         val rightPackage = preset.rightPackage
         val ratio = preset.firstRatio
         val vertical = preset.vertical
+        Log.i(
+            TAG,
+            "startSplit: left=$leftPackage right=$rightPackage ratio=$ratio% vertical=$vertical " +
+                "delaySplit=${timing.delaySplitMs} delaySecond=${timing.delaySecondAppMs} " +
+                "autoDrag=${timing.autoDragRatio} delayDrag=${timing.delayDragMs} dragDuration=${timing.dragDurationMs}"
+        )
 
         // 1) 첫 번째 앱 실행
         if (!launchApp(leftPackage, 0)) {
@@ -71,6 +78,7 @@ class SplitScreenService : AccessibilityService() {
         // 2) 분할화면 진입
         handler.postDelayed({
             val toggled = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+            Log.i(TAG, "startSplit: TOGGLE_SPLIT_SCREEN toggled=$toggled")
             if (!toggled) {
                 toast("분할화면 전환을 요청하지 못했습니다.")
             }
@@ -78,6 +86,7 @@ class SplitScreenService : AccessibilityService() {
             // 3) 두 번째 앱 실행 (인접 창)
             handler.postDelayed({
                 if (!launchApp(rightPackage, Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)) {
+                    Log.w(TAG, "startSplit: 두 번째 앱 실행 실패 $rightPackage")
                     toast("두 번째 앱을 실행할 수 없습니다: $rightPackage")
                 }
 
@@ -106,34 +115,47 @@ class SplitScreenService : AccessibilityService() {
      * 화면 중앙 (W/2, H/2)에서 목표 좌표로 분할선을 끄는 제스처.
      * 좌우 분할: 가로 위치를 W * ratio 로 → (W * ratio, H/2)
      * 상하 분할: 세로 위치를 H * ratio 로 → (W/2, H * ratio)
+     * realScreenSize() 기준으로 안전 여백(가장자리 8%) 안쪽으로 목표를 제한한다.
      */
     private fun dragSplitter(ratio: Int, vertical: Boolean, durationMs: Int) {
         val size = realScreenSize()
         val w = size.x.toFloat()
         val h = size.y.toFloat()
-        if (w <= 0f || h <= 0f) return
+        if (w <= 0f || h <= 0f) {
+            Log.w(TAG, "dragSplitter: 화면 크기를 얻지 못해 건너뜀 (${size.x}x${size.y})")
+            return
+        }
 
         val startX = w / 2f
         val startY = h / 2f
-        val endX = if (vertical) startX else w * ratio / 100f
-        val endY = if (vertical) h * ratio / 100f else startY
+        val marginX = w * SAFE_EDGE_FRACTION
+        val marginY = h * SAFE_EDGE_FRACTION
+        val endX = if (vertical) startX else (w * ratio / 100f).coerceIn(marginX, w - marginX)
+        val endY = if (vertical) (h * ratio / 100f).coerceIn(marginY, h - marginY) else startY
+        val duration = durationMs.coerceIn(50, 5000).toLong()
+        Log.i(
+            TAG,
+            "dragSplitter: ratio=$ratio% vertical=$vertical screen=${size.x}x${size.y} " +
+                "start=($startX,$startY) end=($endX,$endY) duration=$duration"
+        )
 
         val path = Path().apply {
             moveTo(startX, startY)
             // 일부 기기에서 드래그로 인식되도록 여러 점으로 보간
-            val steps = 12
+            val steps = DRAG_STEPS
             for (i in 1..steps) {
                 val t = i / steps.toFloat()
                 lineTo(startX + (endX - startX) * t, startY + (endY - startY) * t)
             }
         }
 
-        val duration = durationMs.coerceIn(50, 5000).toLong()
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
 
-        if (!dispatchGesture(gesture, null, null)) {
+        val dispatched = dispatchGesture(gesture, null, null)
+        Log.i(TAG, "dragSplitter: dispatchGesture=$dispatched")
+        if (!dispatched) {
             toast("분할선 드래그 제스처를 실행하지 못했습니다.")
         }
     }
@@ -151,6 +173,14 @@ class SplitScreenService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "SplitScreenService"
+
+        /** 드래그 경로 보간 점 개수 */
+        private const val DRAG_STEPS = 12
+
+        /** 화면 가장자리에서 피할 안전 여백 비율 (시스템 제스처·독 영역 보호) */
+        private const val SAFE_EDGE_FRACTION = 0.08f
+
         @Volatile
         var instance: SplitScreenService? = null
             private set

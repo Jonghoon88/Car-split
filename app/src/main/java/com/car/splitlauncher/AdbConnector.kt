@@ -1,7 +1,9 @@
 package com.car.splitlauncher
 
 import android.content.Context
+import android.graphics.Point
 import android.util.Log
+import android.view.WindowManager
 import dadb.AdbAuthException
 import dadb.AdbConnectException
 import dadb.AdbKeyPair
@@ -48,6 +50,22 @@ object AdbConnector {
     private const val KEY_PRIVATE = "adbkey"
     private const val KEY_PUBLIC = "adbkey.pub"
 
+    /** `▶ 실행` 직전 조용한 재연결(팝업 대기 없음)에 쓰는 짧은 타임아웃 */
+    private const val QUICK_CONNECT_TIMEOUT_MS = 2500
+    private const val QUICK_SOCKET_TIMEOUT_MS = 5000
+
+    /** 첫 허용 직후 읽기 타임아웃이 났을 때 자동 재시도까지 기다리는 시간 */
+    private const val RETRY_DELAY_MS = 1000L
+
+    /** 이미 등록된 서비스를 잠깐 뺐다가 다시 넣을 때의 간격 (재바인딩 유도) */
+    private const val REBIND_GAP_MS = 250L
+
+    /** ADB 셸 2분할에서 첫 앱 실행 뒤 분할화면 진입을 기다리는 최소 시간 */
+    private const val MIN_SPLIT_DELAY_MS = 300
+
+    /** ADB 셸 2분할에서 두 번째 앱 실행 뒤 비율 드래그 전 최소 대기 */
+    private const val MIN_SECOND_DELAY_MS = 400
+
     /** ADB 명령으로 접근성을 켠 직후, 시스템 설정 반영이 화면에 늦게 보일 수 있어 잠깐 유지하는 유예 시간 */
     private const val JUST_ENABLED_WINDOW_MS = 8_000L
 
@@ -70,9 +88,34 @@ object AdbConnector {
             val title: String,
             val reason: String,
             val guide: List<String>,
-            val technicalDetail: String
+            val technicalDetail: String,
+            /** 허용 팝업 직후 핸드셰이크 읽기 타임아웃이라 자동 재시도 대상이었는지 */
+            val readTimedOut: Boolean = false
         ) : Result()
     }
+
+    /** `▶ 실행` 직전에 쓰는 조용한(팝업 없는) 접근성 복구 결과 */
+    sealed class QuietResult {
+        /** 접근성 서비스를 켰(거나 다시 등록했)다. rebound=true 이면 이미 목록에 있어 제거→재등록으로 재바인딩을 유도한 경우 */
+        data class Enabled(
+            val endpoint: Endpoint,
+            val rebound: Boolean,
+            val mergedServices: String
+        ) : QuietResult()
+
+        /** 저장된 키가 없어 조용한 복구를 건너뜀 */
+        data class Skipped(val reason: String) : QuietResult()
+
+        data class Failed(val endpoint: Endpoint, val detail: String) : QuietResult()
+    }
+
+    /** ADB 셸로 직접 2분할을 실행한 결과 */
+    data class SplitOutcome(
+        val ok: Boolean,
+        val endpoint: Endpoint,
+        val strategy: String,
+        val steps: List<String>
+    )
 
     /** 방금 ADB 명령으로 접근성 서비스를 켰다고 표시 (MainActivity 상태 배지가 즉시 바뀌도록) */
     fun markAccessibilityEnabled() {
@@ -106,14 +149,38 @@ object AdbConnector {
             )
         }
 
+        // 1) 차량 화면의 "USB 디버깅을 허용하시겠습니까?" 팝업을 기다리는 정상 시도
+        val first = enableOnce(endpoint, keyPair, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+        if (first !is Result.Failure || !first.readTimedOut) return first
+
+        // 2) DiLink 등에서 "허용" 직후 첫 핸드셰이크 읽기가 타임아웃되는 경우가 있어,
+        //    1초 뒤 짧은 타임아웃으로 한 번 더 접속해 이미 키가 승인됐는지 확인한다.
+        Log.i(TAG, "첫 인증 시도가 읽기 타임아웃 → 1초 뒤 짧은 타임아웃으로 자동 재시도")
+        sleepQuietly(RETRY_DELAY_MS)
+        val second = enableOnce(endpoint, keyPair, QUICK_CONNECT_TIMEOUT_MS, QUICK_SOCKET_TIMEOUT_MS)
+        if (second is Result.Success) return second
+        Log.i(TAG, "자동 재시도도 실패 → 첫 번째 실패 안내를 그대로 표시")
+        return first
+    }
+
+    /**
+     * 실제 연결·명령 실행 1회 시도.
+     * 블로킹 호출이므로 작업 스레드에서 불러야 한다. (긴 타임아웃이면 차량 허용 팝업을 기다리는 동안 최대 ~90초)
+     */
+    private fun enableOnce(
+        endpoint: Endpoint,
+        keyPair: AdbKeyPair,
+        connectTimeoutMs: Int,
+        socketTimeoutMs: Int
+    ): Result {
         var dadb: Dadb? = null
         try {
             dadb = Dadb.create(
-                host = host,
-                port = port,
+                host = endpoint.host,
+                port = endpoint.port,
                 keyPair = keyPair,
-                connectTimeout = CONNECT_TIMEOUT_MS,
-                socketTimeout = READ_TIMEOUT_MS
+                connectTimeout = connectTimeoutMs,
+                socketTimeout = socketTimeoutMs
             )
 
             // 1) 현재 접근성 서비스 목록 읽기
@@ -205,6 +272,294 @@ object AdbConnector {
     }
 
     // ---------------------------------------------------------------------
+    // v1.4.2 — 빠른 재연결 & 조용한 접근성 복구 (팝업 대기 없음)
+    // ---------------------------------------------------------------------
+
+    /** 저장된 ADB RSA 키(adbkey + adbkey.pub)가 있는지 — 있으면 조용한 재연결을 시도할 수 있다 */
+    fun hasStoredKey(context: Context): Boolean {
+        val dir = context.applicationContext.filesDir
+        return isUsable(File(dir, KEY_PRIVATE)) && isUsable(File(dir, KEY_PUBLIC))
+    }
+
+    /**
+     * `▶ 실행` 직전에 호출: 접근성이 꺼져 있거나(바인딩이 끊겼거나) 있으면,
+     * 90초짜리 허용 팝업 대기 없이 짧은 타임아웃(connect 2.5s / socket 5s)으로 127.0.0.1:5555 에
+     * 다시 접속해 접근성 설정을 조용히 다시 켠다.
+     *
+     * - 저장된 키가 이미 승인돼 있으면 차량 화면 팝업 없이 바로 인증된다.
+     * - enabled_accessibility_services 에 우리 서비스가 이미 들어 있는데도 시스템이 바인딩을 끊은 경우
+     *   (DiLink가 흔히 이렇게 함)에는 우리 서비스만 잠깐 빼고 다시 넣어 재바인딩을 유도한다.
+     *
+     * 블로킹 호출(최대 수 초)이므로 작업 스레드에서 불러야 한다.
+     */
+    fun ensureEnabledQuietly(context: Context, host: String, port: Int): QuietResult {
+        val endpoint = Endpoint(host, port)
+        val app = context.applicationContext
+        if (!hasStoredKey(app)) {
+            return QuietResult.Skipped("저장된 ADB 키가 없습니다")
+        }
+        val keyPair = try {
+            loadOrCreateKeyPair(app)
+        } catch (e: Exception) {
+            Log.w(TAG, "조용한 복구용 ADB 키를 읽지 못했습니다", e)
+            return QuietResult.Failed(endpoint, "키 준비 실패: ${technicalDetail(e)}")
+        }
+
+        var dadb: Dadb? = null
+        try {
+            dadb = Dadb.create(
+                host = endpoint.host,
+                port = endpoint.port,
+                keyPair = keyPair,
+                connectTimeout = QUICK_CONNECT_TIMEOUT_MS,
+                socketTimeout = QUICK_SOCKET_TIMEOUT_MS
+            )
+
+            val before = runShell(dadb, "settings get secure enabled_accessibility_services")
+            if (before.exitCode != 0) {
+                return QuietResult.Failed(endpoint, shellDetail("settings get enabled_accessibility_services", before))
+            }
+            val currentList = before.output.trim().takeUnless { it.isEmpty() || it == "null" }.orEmpty()
+            val alreadyListed = serviceListContains(currentList, ACCESSIBILITY_COMPONENT)
+
+            val merged: String
+            val rebound: Boolean
+            if (alreadyListed) {
+                // 목록에는 있는데 시스템이 바인딩을 끊은 상태 → 우리 서비스만 뺐다가 다시 넣는다
+                val others = removeService(currentList, ACCESSIBILITY_COMPONENT)
+                val removed = runShell(
+                    dadb,
+                    "settings put secure enabled_accessibility_services ${shellQuote(others)}"
+                )
+                if (removed.exitCode != 0) {
+                    return QuietResult.Failed(endpoint, shellDetail("rebind remove", removed))
+                }
+                sleepQuietly(REBIND_GAP_MS)
+                merged = mergeServices(others, ACCESSIBILITY_COMPONENT)
+                val readded = runShell(
+                    dadb,
+                    "settings put secure enabled_accessibility_services ${shellQuote(merged)}"
+                )
+                if (readded.exitCode != 0) {
+                    return QuietResult.Failed(endpoint, shellDetail("rebind add", readded))
+                }
+                rebound = true
+            } else {
+                merged = mergeServices(currentList, ACCESSIBILITY_COMPONENT)
+                val put = runShell(
+                    dadb,
+                    "settings put secure enabled_accessibility_services ${shellQuote(merged)}"
+                )
+                if (put.exitCode != 0) {
+                    return QuietResult.Failed(endpoint, shellDetail("settings put enabled_accessibility_services", put))
+                }
+                rebound = false
+            }
+
+            val putEnabled = runShell(dadb, "settings put secure accessibility_enabled 1")
+            if (putEnabled.exitCode != 0) {
+                return QuietResult.Failed(endpoint, shellDetail("settings put accessibility_enabled", putEnabled))
+            }
+
+            // 되읽어 반영 확인
+            val after = runShell(dadb, "settings get secure enabled_accessibility_services")
+            val master = runShell(dadb, "settings get secure accessibility_enabled")
+            val reflected = after.exitCode == 0 && serviceListContains(after.output, ACCESSIBILITY_COMPONENT)
+            val masterOn = master.exitCode == 0 && master.output.trim() == "1"
+            if (!reflected || !masterOn) {
+                return QuietResult.Failed(
+                    endpoint,
+                    "설정 반영 확인 실패: services=${after.output.trim().take(160)} / enabled=${master.output.trim()}"
+                )
+            }
+            markAccessibilityEnabled()
+            // 저장된 키로 조용히 인증·복구에 성공했으므로 ADB 인증 상태 배지도 유지한다
+            try {
+                PresetStore.setAdbVerified(app, true)
+            } catch (_: Throwable) {
+                // 상태 배지 갱신 실패는 무시
+            }
+            Log.i(TAG, "조용한 접근성 복구 성공 (rebound=$rebound)")
+            return QuietResult.Enabled(endpoint, rebound, merged)
+        } catch (e: Throwable) {
+            Log.w(TAG, "조용한 접근성 복구 실패", e)
+            return QuietResult.Failed(endpoint, technicalDetail(e))
+        } finally {
+            try {
+                dadb?.close()
+            } catch (_: Throwable) {
+                // 연결 정리는 조용히
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.4.2 — 접근성이 끝내 안 붙을 때 ADB 셸로 직접 2분할 + 비율 보정
+    // ---------------------------------------------------------------------
+
+    /**
+     * 접근성 서비스가 끝내 바인딩되지 않을 때, 이미 인증된 ADB(저장된 키)로 차량 셸에서 직접 2분할을 시도한다.
+     *
+     *   1) 왼쪽/위 앱을 `--windowingMode 3`(분할 기본)으로 실행 — 실패 시 일반 실행으로 폴백
+     *   2) 분할화면 진입 대기 후 오른쪽/아래 앱을 `--windowingMode 4` + LAUNCH_ADJACENT 로 실행 — 실패 시 LAUNCH_ADJACENT 플래그만으로 폴백
+     *   3) autoDragRatio 이고 비율이 50%와 2% 이상 다르면 `input swipe` 로 분할선을 끈다
+     *
+     * 블로킹 호출(수 초)이므로 작업 스레드에서 불러야 한다.
+     */
+    fun executeSplitViaAdb(context: Context, host: String, port: Int, preset: Preset): SplitOutcome {
+        val endpoint = Endpoint(host, port)
+        val app = context.applicationContext
+        val steps = mutableListOf<String>()
+
+        if (!hasStoredKey(app)) {
+            steps.add("저장된 ADB 키 없음 — ADB 2분할 건너뜀")
+            return SplitOutcome(false, endpoint, "none", steps)
+        }
+        val keyPair = try {
+            loadOrCreateKeyPair(app)
+        } catch (e: Exception) {
+            steps.add("ADB 키 준비 실패: ${technicalDetail(e)}")
+            return SplitOutcome(false, endpoint, "none", steps)
+        }
+        val leftComponent = launchComponent(app, preset.leftPackage)
+        val rightComponent = launchComponent(app, preset.rightPackage)
+        if (leftComponent == null || rightComponent == null) {
+            steps.add("앱 실행 컴포넌트를 찾지 못했습니다 (left=${preset.leftPackage}, right=${preset.rightPackage})")
+            return SplitOutcome(false, endpoint, "none", steps)
+        }
+
+        val size = realScreenSize(app)
+        val timing = PresetStore.loadTiming(app)
+        var dadb: Dadb? = null
+        try {
+            dadb = Dadb.create(
+                host = endpoint.host,
+                port = endpoint.port,
+                keyPair = keyPair,
+                connectTimeout = QUICK_CONNECT_TIMEOUT_MS,
+                socketTimeout = QUICK_SOCKET_TIMEOUT_MS
+            )
+
+            // 1) 왼쪽/위 앱 → 분할 기본(primary) 창
+            val leftOk = runStep(dadb, "left primary", SplitCommands.launchSplitPrimary(leftComponent), steps) ||
+                runStep(dadb, "left plain", SplitCommands.launchPlain(leftComponent), steps)
+            if (!leftOk) {
+                Log.w(TAG, "ADB 2분할: 첫 앱 실행 실패\n" + steps.joinToString("\n"))
+                return SplitOutcome(false, endpoint, "none", steps)
+            }
+            sleepQuietly(
+                timing.delaySplitMs.coerceIn(MIN_SPLIT_DELAY_MS, TimingSettings.MAX_WAIT).toLong()
+            )
+
+            // 2) 오른쪽/아래 앱 → 분할 보조(secondary) 창
+            var rightOk = runStep(dadb, "right secondary", SplitCommands.launchSplitSecondary(rightComponent), steps)
+            if (!rightOk) {
+                rightOk = runStep(dadb, "right adjacent", SplitCommands.launchAdjacent(rightComponent), steps)
+            }
+            if (!rightOk) {
+                Log.w(TAG, "ADB 2분할: 두 번째 앱 실행 실패\n" + steps.joinToString("\n"))
+                return SplitOutcome(false, endpoint, "none", steps)
+            }
+            sleepQuietly(
+                timing.delaySecondAppMs.coerceIn(MIN_SECOND_DELAY_MS, TimingSettings.MAX_WAIT).toLong()
+            )
+
+            // 3) 비율 보정 (가능하면)
+            if (timing.autoDragRatio && kotlin.math.abs(preset.firstRatio - 50) >= 2 && size.x > 0 && size.y > 0) {
+                val swipe = SplitCommands.swipeForRatio(
+                    preset.firstRatio,
+                    preset.vertical,
+                    size.x,
+                    size.y,
+                    timing.dragDurationMs
+                )
+                runStep(dadb, "ratio swipe", swipe, steps)
+            }
+
+            Log.i(TAG, "ADB 2분할 실행 완료\n" + steps.joinToString("\n"))
+            return SplitOutcome(true, endpoint, "adb-shell", steps)
+        } catch (e: Throwable) {
+            steps.add("오류: ${technicalDetail(e)}")
+            Log.w(TAG, "ADB 2분할 실행 실패\n" + steps.joinToString("\n"))
+            return SplitOutcome(false, endpoint, "none", steps)
+        } finally {
+            try {
+                dadb?.close()
+            } catch (_: Throwable) {
+                // 연결 정리는 조용히
+            }
+        }
+    }
+
+    /** `am start -n` 에 쓸 실행 컴포넌트 문자열 (예: pkg/.MainActivity) */
+    private fun launchComponent(context: Context, packageName: String): String? {
+        return try {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+                ?.component
+                ?.flattenToShortString()
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun realScreenSize(context: Context): Point {
+        return try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val point = Point()
+            wm.defaultDisplay.getRealSize(point)
+            point
+        } catch (_: Exception) {
+            Point()
+        }
+    }
+
+    /** 셸 명령 1개를 실행하고 성공 여부를 steps 로그에 남긴다 */
+    private fun runStep(dadb: Dadb, label: String, command: String, steps: MutableList<String>): Boolean {
+        val result = try {
+            runShell(dadb, command)
+        } catch (e: Throwable) {
+            steps.add("$label ✗ ${e::class.java.simpleName}: ${e.message}")
+            return false
+        }
+        val out = result.output.trim()
+        val err = result.error.trim()
+        val failed = result.exitCode != 0 || looksLikeShellError(out) || looksLikeShellError(err)
+        val summary = buildString {
+            append(label).append(if (failed) " ✗" else " ✓")
+            append(" · exit ").append(result.exitCode)
+            if (out.isNotEmpty()) append(" · ").append(out.replace('\n', ' ').take(220))
+            if (err.isNotEmpty()) append(" · err ").append(err.replace('\n', ' ').take(220))
+        }
+        steps.add(summary)
+        Log.i(TAG, "ADB step: $summary")
+        return !failed
+    }
+
+    /** 셸 명령 출력이 실패를 알리는지 (am start 는 종료 코드 0이어도 'Error:' 를 찍는 경우가 있다) */
+    fun looksLikeShellError(output: String?): Boolean {
+        if (output.isNullOrBlank()) return false
+        return output.lineSequence().any { raw ->
+            val line = raw.trim().lowercase()
+            line.startsWith("error:") ||
+                line.startsWith("java.lang.") ||
+                line.contains("exception") ||
+                line.contains("unknown option") ||
+                line.contains("permission denial")
+        }
+    }
+
+    private fun sleepQuietly(ms: Long) {
+        if (ms <= 0L) return
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // RSA 키 저장/로드
     // ---------------------------------------------------------------------
 
@@ -273,21 +628,36 @@ object AdbConnector {
             .any { normalizeComponent(it) == target }
     }
 
+    /** 설정 문자열을 접근성 서비스 항목 목록으로 나눈다 */
+    private fun serviceEntries(existing: String?): List<String> =
+        existing
+            ?.split(':')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() && it != "null" }
+            ?: emptyList()
+
     /**
      * 기존 접근성 서비스 목록을 보존한 채 우리 서비스를 ':'로 이어붙인다.
      * 이미 들어 있으면 중복 추가하지 않고 기존 목록을 그대로 돌려준다.
      */
     fun mergeServices(existing: String?, component: String): String {
-        val entries = existing
-            ?.split(':')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() && it != "null" }
-            ?: emptyList()
+        val entries = serviceEntries(existing)
         val target = normalizeComponent(component)
         if (entries.any { normalizeComponent(it) == target }) {
             return entries.joinToString(":")
         }
         return (entries + component).joinToString(":")
+    }
+
+    /**
+     * 기존 접근성 서비스 목록에서 해당 컴포넌트만 빼고 나머지를 ':'로 이어 돌려준다.
+     * (재바인딩 유도용 — 다른 접근성 서비스는 그대로 보존된다)
+     */
+    fun removeService(existing: String?, component: String): String {
+        val target = normalizeComponent(component)
+        return serviceEntries(existing)
+            .filterNot { normalizeComponent(it) == target }
+            .joinToString(":")
     }
 
     /** 차량 셸(mksh)에 안전하게 넘기기 위한 작은따옴표 인용 */
@@ -309,6 +679,28 @@ object AdbConnector {
     // ---------------------------------------------------------------------
 
     private fun classifyFailure(endpoint: Endpoint, e: Throwable): Result.Failure {
+        val base = classifyFailureInternal(endpoint, e)
+        return if (isHandshakeReadTimeout(e)) base.copy(readTimedOut = true) else base
+    }
+
+    /**
+     * 허용 팝업 직후 핸드셰이크 '읽기' 타임아웃인지 판별한다.
+     * (TCP 연결 자체가 안 되는 타임아웃은 재시도 대상에서 제외)
+     */
+    private fun isHandshakeReadTimeout(e: Throwable): Boolean {
+        if (e is AdbTimeoutException) return true
+        val chain = generateSequence(e) { it.cause }.take(8).toList()
+        val tcpStage = e is AdbConnectException && e.message?.startsWith("Failed to connect") == true
+        if (tcpStage) return false
+        return chain.any {
+            it is SocketTimeoutException ||
+                (it is java.io.InterruptedIOException &&
+                    it.message?.contains("timed out", ignoreCase = true) == true) ||
+                it.message?.contains("Read timed out", ignoreCase = true) == true
+        }
+    }
+
+    private fun classifyFailureInternal(endpoint: Endpoint, e: Throwable): Result.Failure {
         val detail = technicalDetail(e)
         val chain = generateSequence(e) { it.cause }.take(8).toList()
         val root = chain.last()
@@ -384,7 +776,8 @@ object AdbConnector {
                     reason = "차량 화면에 뜬 『USB 디버깅을 허용하시겠습니까?』 팝업에 약 90초 안에 답하지 않으면 연결이 끊깁니다.",
                     guide = listOf(
                         "다시 연결을 누른 뒤, 차량 화면에 뜨는 팝업에서 『항상 허용』을 눌러 주세요.",
-                        "팝업이 다른 화면 뒤에 가려졌다면 홈·최근 앱 버튼으로 팝업을 찾아 눌러 주세요."
+                        "팝업이 다른 화면 뒤에 가려졌다면 홈·최근 앱 버튼으로 팝업을 찾아 눌러 주세요.",
+                        "『항상 허용』을 누른 직후에 이 오류가 나면, 앱이 1초 뒤 짧은 타임아웃으로 한 번 더 자동 재시도합니다(이미 승인된 키면 바로 통과)."
                     ),
                     detail = detail
                 )
