@@ -25,6 +25,12 @@ data class Preset(
         return if (r % 10 == 0) "${r / 10}:${(100 - r) / 10}" else "$r:${100 - r}"
     }
 
+    /** 방향 라벨: 가로 분할 -> "좌우", 세로 분할 -> "상하" */
+    fun orientationLabel(): String = if (vertical) "상하" else "좌우"
+
+    /** v1.4.6 그리드 카드 배지: 예) "7:3 · 좌우" */
+    fun badgeLabel(): String = "${ratioLabel()} · ${orientationLabel()}"
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)

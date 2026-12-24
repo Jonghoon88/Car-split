@@ -12,23 +12,23 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="22dp">
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp">
 
-        <!-- 헤더: 분할 패널 타일 아이콘 + 타이틀 + 타이밍 설정 버튼 -->
+        <!-- v1.4.6 헤더: 아이콘 타일 + 타이틀 + 우측 상단 콤팩트 (+ 새 조합 추가 · 타이밍 설정) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <FrameLayout
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="@drawable/bg_glass_icon_tile"
-                android:padding="10dp">
+                android:padding="8dp">
 
                 <ImageView
                     android:layout_width="match_parent"
@@ -40,7 +40,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -50,196 +50,199 @@
                     android:letterSpacing="0.01"
                     android:text="CarSplit"
                     android:textColor="@color/text_primary"
-                    android:textSize="26sp"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
                     android:text="Android 10 · 원터치 런처"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnAddPreset"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_glass_add_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:letterSpacing="0.01"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:singleLine="true"
+                android:text="+ 새 조합 추가"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnTiming"
                 android:layout_width="wrap_content"
-                android:layout_height="46dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_glass_pill_button"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:minWidth="88dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:singleLine="true"
                 android:text="타이밍 설정"
                 android:textColor="@color/btn_secondary_text"
-                android:textSize="14sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 접근성 권한 상태 카드 -->
+        <!-- v1.4.6 콤팩트 상태 바(알약형 1줄): 상태 점 + 상태 문구 + ADB 배지 / 우측 아담한 버튼 2개 -->
         <LinearLayout
             android:id="@+id/accessibilityCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:background="@drawable/bg_glass_card"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_glass_bar"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingStart="12dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="7dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="34dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <FrameLayout
                     android:id="@+id/statusDotContainer"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:background="@drawable/bg_status_dot">
 
                     <View
                         android:id="@+id/statusDot"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
+                        android:layout_width="9dp"
+                        android:layout_height="9dp"
                         android:layout_gravity="center"
                         android:background="@drawable/dot_on" />
                 </FrameLayout>
 
-                <LinearLayout
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/tvAccessibilityStatus"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_marginStart="7dp"
+                    android:singleLine="true"
+                    android:text="접근성 꺼짐"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/tvAdbBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_status_chip"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
+                    android:singleLine="true"
+                    android:text="ADB 인증됨"
+                    android:textColor="@color/accent_green"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
-                        <TextView
-                            android:id="@+id/tvAccessibilityStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="접근성 권한 꺼짐"
-                            android:textColor="@color/text_primary"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
-                        <TextView
-                            android:id="@+id/tvAdbBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_status_chip"
-                            android:paddingStart="9dp"
-                            android:paddingTop="3dp"
-                            android:paddingEnd="9dp"
-                            android:paddingBottom="3dp"
-                            android:text="ADB 인증됨"
-                            android:textColor="@color/accent_green"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvAccessibilityHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="분할화면 자동 실행을 위해 'CarSplit 화면 나누기' 접근성 서비스를 켜야 합니다."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/btnAdbConnect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_glass_run_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="76dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:singleLine="true"
+                    android:text="ADB 인증"
+                    android:textColor="@color/btn_primary_text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnOpenAccessibility"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="10dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_glass_pill_button"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:minWidth="68dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:singleLine="true"
                     android:text="권한 켜기"
                     android:textColor="@color/btn_secondary_text"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- v1.4.0: 앱 내장 ADB 클라이언트로 루프백 ADB 인증 -->
+            <!-- 접근성이 꺼졌거나 ADB 인증 대기 중일 때만 펼쳐지는 안내 (켜진 상태에서는 숨겨 1줄 유지) -->
             <TextView
-                android:id="@+id/btnAdbConnect"
-                android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_glass_run_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="ADB 연결 및 인증"
-                android:textColor="@color/btn_primary_text"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
+                android:id="@+id/tvAccessibilityHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:lineSpacingExtra="2dp"
-                android:text="노트북 없이 이 앱만으로 차량 ADB에 인증해 접근성 권한을 자동으로 켭니다."
-                android:textColor="@color/text_caption"
-                android:textSize="12sp" />
+                android:layout_marginStart="29dp"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="1dp"
+                android:text="분할화면 자동 실행을 위해 'CarSplit 화면 나누기' 접근성 서비스를 켜야 합니다."
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- 프리셋 카드 목록 -->
-        <LinearLayout
-            android:id="@+id/presetContainer"
+        <!-- v1.4.6 3열 그리드 (GridLayoutManager(3) · 한 화면에 3×2 = 6조합) -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/presetGrid"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="vertical" />
+            android:layout_marginTop="6dp"
+            android:clipToPadding="false"
+            android:nestedScrollingEnabled="false"
+            android:overScrollMode="never" />
 
-        <!-- 떠 있는 매트 캡슐: + 새 조합 추가 -->
         <TextView
-            android:id="@+id/btnAddPreset"
-            android:layout_width="wrap_content"
-            android:layout_height="62dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="18dp"
-            android:background="@drawable/bg_glass_add_pill"
-            android:clickable="true"
-            android:focusable="true"
+            android:id="@+id/tvEmptyPresets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
             android:gravity="center"
-            android:letterSpacing="0.01"
-            android:minWidth="220dp"
-            android:paddingStart="36dp"
-            android:paddingEnd="36dp"
-            android:text="+ 새 조합 추가"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:lineSpacingExtra="3dp"
+            android:text="저장된 조합이 없습니다.\n우측 상단 '+ 새 조합 추가'를 눌러 만들어 보세요."
+            android:textColor="@color/text_secondary"
+            android:textSize="15sp"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:layout_marginBottom="10dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="4dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
             android:text="@string/disclaimer"
             android:textColor="@color/text_caption"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>

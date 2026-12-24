@@ -9,18 +9,19 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
@@ -50,7 +51,9 @@ class MainActivity : AppCompatActivity() {
         private const val AUTO_RECOVER_COOLDOWN_MS = 15_000L
     }
 
-    private lateinit var presetContainer: LinearLayout
+    private lateinit var presetGrid: RecyclerView
+    private lateinit var tvEmptyPresets: TextView
+    private val presetAdapter = PresetAdapter()
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvAccessibilityHint: TextView
     private lateinit var tvAdbBadge: TextView
@@ -79,7 +82,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        presetContainer = findViewById(R.id.presetContainer)
+        presetGrid = findViewById(R.id.presetGrid)
+        tvEmptyPresets = findViewById(R.id.tvEmptyPresets)
+        // v1.4.6 — BYD DiLink 가로 태블릿(약 1280dp)은 3열 × 2줄 = 한 화면 6조합, 좁은 화면은 2열
+        val spanCount = MainLayoutPolicy.gridSpanCount(resources.configuration.screenWidthDp)
+        presetGrid.layoutManager = GridLayoutManager(this, spanCount)
+        presetGrid.adapter = presetAdapter
+        presetGrid.setHasFixedSize(false)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvAccessibilityHint = findViewById(R.id.tvAccessibilityHint)
         tvAdbBadge = findViewById(R.id.tvAdbBadge)
@@ -280,16 +289,20 @@ class MainActivity : AppCompatActivity() {
         btnAdbConnect.isEnabled = false
         btnAdbConnect.isClickable = false
         btnAdbConnect.alpha = 0.55f
-        btnAdbConnect.text = "ADB 인증 대기 중…"
+        btnAdbConnect.text = CompactStatusPolicy.ADB_CONNECTING
         tvAccessibilityHint.text =
-            "차량 ADB(${endpoint.display()})에 연결하는 중…\n차량 화면에 『USB 디버깅을 허용하시겠습니까?』 팝업이 뜨면 『항상 허용』을 눌러 주세요."
+            "차량 ADB(${endpoint.display()})에 연결하는 중… 차량 화면에 『USB 디버깅을 허용하시겠습니까?』 팝업이 뜨면 『항상 허용』을 눌러 주세요."
+        tvAccessibilityHint.visibility = View.VISIBLE
     }
 
     private fun resetAdbButton() {
         btnAdbConnect.isEnabled = true
         btnAdbConnect.isClickable = true
         btnAdbConnect.alpha = 1f
-        btnAdbConnect.text = "ADB 연결 및 인증"
+        btnAdbConnect.text = CompactStatusPolicy.adbButtonLabel(
+            PresetStore.isAdbVerified(this),
+            connecting = false
+        )
     }
 
     private fun handleAdbSuccess(result: AdbConnector.Result.Success) {
@@ -350,48 +363,64 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshAccessibilityCard() {
         val adbVerified = PresetStore.isAdbVerified(this)
+        val accessibilityOn = isAccessibilityOn()
         tvAdbBadge.visibility = if (adbVerified) View.VISIBLE else View.GONE
+        tvAdbBadge.text = CompactStatusPolicy.ADB_BADGE
 
-        if (isAccessibilityOn()) {
-            tvAccessibilityStatus.text = "접근성 권한 켜짐"
+        if (accessibilityOn) {
+            tvAccessibilityStatus.text = CompactStatusPolicy.statusLabel(true)
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
             tvAccessibilityHint.text = "CarSplit 화면 나누기 서비스가 준비되었습니다."
-            btnOpenAccessibility.text = "설정 열기"
+            btnOpenAccessibility.text = CompactStatusPolicy.accessibilityButtonLabel(true)
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot)
             statusDot.setBackgroundResource(R.drawable.dot_on)
         } else {
-            tvAccessibilityStatus.text = "접근성 권한 꺼짐"
+            tvAccessibilityStatus.text = CompactStatusPolicy.statusLabel(false)
             tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
             tvAccessibilityHint.text = if (adbVerified) {
                 "『▶ 실행』을 누르면 저장된 ADB 키로 접근성 권한 없이 바로 2분할과 비율을 설정합니다."
             } else {
-                "『ADB 연결 및 인증』을 누르면 차량 화면 팝업 한 번으로 ADB 인증을 마칠 수 있어요. ADB 인증 전에는 접근성 서비스로 ▶ 실행을 시도합니다."
+                "우측 『ADB 인증』을 누르면 차량 화면 팝업 한 번으로 ADB 인증을 마칠 수 있어요. ADB 인증 전에는 접근성 서비스로 ▶ 실행을 시도합니다."
             }
-            btnOpenAccessibility.text = "권한 켜기"
+            btnOpenAccessibility.text = CompactStatusPolicy.accessibilityButtonLabel(false)
             statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
             statusDot.setBackgroundResource(R.drawable.dot_off)
+        }
+        // 평소에는 1줄 바 유지, 접근성이 꺼졌거나 ADB 인증 대기 중일 때만 안내를 펼친다
+        tvAccessibilityHint.visibility =
+            if (CompactStatusPolicy.hintVisible(accessibilityOn, adbConnecting)) View.VISIBLE else View.GONE
+        if (!adbConnecting) {
+            btnAdbConnect.text = CompactStatusPolicy.adbButtonLabel(adbVerified, connecting = false)
         }
     }
 
     private fun renderPresets() {
-        presetContainer.removeAllViews()
         val presets = PresetStore.loadPresets(this)
-        val inflater = LayoutInflater.from(this)
-        if (presets.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "저장된 조합이 없습니다.\n아래 '+ 새 조합 추가'를 눌러 만들어 보세요."
-                setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-                textSize = 16f
-                gravity = Gravity.CENTER
-                setPadding(0, 48, 0, 48)
-            }
-            presetContainer.addView(empty)
-            return
+        presetAdapter.submit(presets)
+        tvEmptyPresets.visibility = if (presets.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    /** v1.4.6 — 3열 그리드 RecyclerView 어댑터 */
+    private class PresetViewHolder(view: View) : RecyclerView.ViewHolder(view)
+
+    private inner class PresetAdapter : RecyclerView.Adapter<PresetViewHolder>() {
+        private var items: List<Preset> = emptyList()
+
+        fun submit(newItems: List<Preset>) {
+            items = newItems
+            @Suppress("NotifyDataSetChanged")
+            notifyDataSetChanged()
         }
-        presets.forEach { preset ->
-            val item = inflater.inflate(R.layout.item_preset, presetContainer, false)
-            bindPresetCard(item, preset)
-            presetContainer.addView(item)
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PresetViewHolder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_preset, parent, false)
+            return PresetViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: PresetViewHolder, position: Int) {
+            bindPresetCard(holder.itemView, items[position])
         }
     }
 
@@ -400,8 +429,7 @@ class MainActivity : AppCompatActivity() {
         val ivRight = item.findViewById<ImageView>(R.id.ivRightIcon)
         val tvPresetName = item.findViewById<TextView>(R.id.tvPresetName)
         val tvAppNames = item.findViewById<TextView>(R.id.tvAppNames)
-        val tvRatio = item.findViewById<TextView>(R.id.tvRatio)
-        val tvOrientation = item.findViewById<TextView>(R.id.tvOrientation)
+        val tvRatioBadge = item.findViewById<TextView>(R.id.tvRatioBadge)
 
         val leftLabel = bindCardIcon(preset.leftPackage, ivLeft)
         val rightLabel = bindCardIcon(preset.rightPackage, ivRight)
@@ -416,8 +444,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        tvRatio.text = preset.ratioLabel()
-        tvOrientation.text = if (preset.vertical) "상하" else "좌우"
+        tvRatioBadge.text = preset.badgeLabel()
 
         item.findViewById<TextView>(R.id.btnRun).setOnClickListener { runPreset(preset) }
         item.findViewById<TextView>(R.id.btnShortcut).setOnClickListener {

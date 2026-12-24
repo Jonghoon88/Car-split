@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v1.4.6 — 3열 그리드용 콤팩트 조합 카드 (약 406dp 폭 × 167dp 높이 @ 1280dp 화면) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="14dp"
-    android:background="@drawable/bg_glass_card"
+    android:layout_margin="5dp"
+    android:background="@drawable/bg_glass_card_compact"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
-    <!-- 상단: 아이콘 그룹 + 조합 이름/앱 이름 + 실행 버튼 -->
+    <!-- 상단: 좌+우 앱 아이콘 합성 타일 + 조합 이름(최대 2줄) / 앱 이름(1줄) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -17,38 +18,38 @@
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_glass_icon_tile"
+            android:background="@drawable/bg_glass_icon_tile_compact"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="8dp">
+            android:padding="6dp">
 
             <ImageView
                 android:id="@+id/ivLeftIcon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:contentDescription="첫 번째 앱 아이콘" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:text="+"
                 android:textColor="@color/text_caption"
-                android:textSize="13sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <ImageView
                 android:id="@+id/ivRightIcon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:contentDescription="두 번째 앱 아이콘" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="9dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -57,10 +58,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:maxLines="1"
+                android:lineSpacingExtra="0dp"
+                android:maxLines="2"
+                android:minLines="2"
                 android:text="네이버지도 + 유튜브뮤직"
                 android:textColor="@color/text_primary"
-                android:textSize="17sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -70,64 +73,34 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:singleLine="true"
                 android:text="네이버지도 · YouTube Music"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/btnRun"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginStart="10dp"
-            android:background="@drawable/bg_glass_run_pill"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:minWidth="86dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:text="▶ 실행"
-            android:textColor="@color/btn_primary_text"
-            android:textSize="16sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 하단: 비율/방향 칩 + 편집/삭제 -->
+    <!-- 비율/방향 배지 (예: 7:3 · 좌우) + 눈에 띄는 ▶ 실행 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/tvRatio"
+            android:id="@+id/tvRatioBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_pill"
-            android:paddingStart="14dp"
+            android:paddingStart="12dp"
             android:paddingTop="5dp"
-            android:paddingEnd="14dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="6:4"
+            android:singleLine="true"
+            android:text="6:4 · 좌우"
             android:textColor="@color/btn_secondary_text"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvOrientation"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_pill"
-            android:paddingStart="14dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="5dp"
-            android:text="좌우"
-            android:textColor="@color/btn_secondary_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <Space
@@ -136,54 +109,83 @@
             android:layout_weight="1" />
 
         <TextView
-            android:id="@+id/btnShortcut"
+            android:id="@+id/btnRun"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_glass_run_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="92dp"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:singleLine="true"
+            android:text="▶ 실행"
+            android:textColor="@color/btn_primary_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 하단 보조 액션: 바로가기 / 편집 / 삭제 (3등분) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnShortcut"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
             android:background="@drawable/bg_glass_pill_button"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:minWidth="56dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:singleLine="true"
             android:text="바로가기"
             android:textColor="@color/btn_secondary_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnEdit"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
             android:background="@drawable/bg_glass_pill_button"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:minWidth="62dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:singleLine="true"
             android:text="편집"
             android:textColor="@color/btn_secondary_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnDelete"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
             android:background="@drawable/bg_delete_pill"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:minWidth="62dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:singleLine="true"
             android:text="삭제"
             android:textColor="@color/btn_delete_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
