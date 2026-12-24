@@ -11,9 +11,17 @@ import dadb.AdbStreamOpenException
 import dadb.AdbTimeoutException
 import dadb.Dadb
 import java.io.File
+import java.io.IOException
 import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 앱에 내장한 ADB 클라이언트(오픈소스 `dev.mobile:dadb` 기반)로 차량 헤드유닛 자기 자신
@@ -60,20 +68,26 @@ object AdbConnector {
     /** 이미 등록된 서비스를 잠깐 뺐다가 다시 넣을 때의 간격 (재바인딩 유도) */
     private const val REBIND_GAP_MS = 250L
 
-    /** ADB 셸 2분할에서 첫 앱 실행 뒤 분할화면 진입을 기다리는 최소 시간 */
-    private const val MIN_SPLIT_DELAY_MS = 300
-
-    /** ADB 셸 2분할에서 두 번째 앱 실행 뒤 비율 드래그 전 최소 대기 */
-    private const val MIN_SECOND_DELAY_MS = 400
-
     /** ADB 명령으로 접근성을 켠 직후, 시스템 설정 반영이 화면에 늦게 보일 수 있어 잠깐 유지하는 유예 시간 */
     private const val JUST_ENABLED_WINDOW_MS = 8_000L
 
-    /** ADB 셸 2분할 보정(왼쪽 재승격·오른쪽 재실행) 뒤 창이 자리 잡을 때까지 기다리는 시간 (v1.4.3) */
-    private const val RECOVER_WAIT_MS = 600L
+    // ---------------------------------------------------------------------
+    // v1.4.4 — BydAutoSplit 1.2.0 순수 ADB 분할 엔진용 연결 캐시 상수
+    // ---------------------------------------------------------------------
 
-    /** 실제 분할선이 이미 목표 위치와 이 정도(px) 안이면 스와이프를 생략한다 (v1.4.3) */
-    private const val DIVIDER_TOLERANCE_PX = 4
+    /** 캐시 연결 수립(핸드셰이크 + echo ok 프로브)에 허용하는 최대 시간 */
+    private const val CACHED_CONNECT_TIMEOUT_MS = 2500
+
+    /** 캐시 연결의 소켓 읽기 타임아웃 (무한 대기 방지) */
+    private const val CACHED_SOCKET_TIMEOUT_MS = 15_000
+
+    /** isPortOpen() TCP 프로브 타임아웃 */
+    private const val PORT_PROBE_TIMEOUT_MS = 400
+
+    /** executeShell() 한 번 호출(재시도 포함)의 전체 대기 한도 */
+    private const val SHELL_CALL_TIMEOUT_MS = 30_000L
+
+    private const val ADB_THREAD_NAME = "carsplit-adb"
 
     @Volatile
     private var lastAccessibilityEnabledAt = 0L
@@ -404,13 +418,21 @@ object AdbConnector {
     // ---------------------------------------------------------------------
 
     /**
-     * 접근성 서비스가 끝내 바인딩되지 않을 때, 이미 인증된 ADB(저장된 키)로 차량 셸에서 직접 2분할을 시도한다.
+     * v1.4.4 — BydAutoSplit 1.2.0 의 순수 ADB 분할 엔진을 이식한 주(主) 경로.
+     * 접근성 서비스를 전혀 쓰지 않고, 저장된 키로 인증된 루프백 ADB 셸 명령만으로 2분할과 비율을 설정한다.
      *
-     *   1) 왼쪽/위 앱을 `--windowingMode 3`(분할 기본)으로 실행 — 실패 시 일반 실행으로 폴백
-     *   2) 분할화면 진입 대기 후 오른쪽/아래 앱을 `--windowingMode 4` + LAUNCH_ADJACENT 로 실행 — 실패 시 LAUNCH_ADJACENT 플래그만으로 폴백
-     *   3) autoDragRatio 이고 비율이 50%와 2% 이상 다르면 `input swipe` 로 분할선을 끈다
+     *   1) `dumpsys activity activities | grep ...` 로 대상 앱 task 의 (taskId, windowingMode) 확인
+     *   2) 왼쪽/위(primary, mode 3)
+     *      - task 없음 → `am start --user 0 --windowingMode 3 -n '<component>'` (-f 없음) + 폴링, 실패 시 1회 재시도
+     *      - task 있음, mode != 3 → 고스트 트릭(SplitGhostActivity → ghostStackId → `am stack move-task`) + 폴링
+     *      - 이미 mode == 3 → 통과
+     *   3) 오른쪽/아래(secondary, mode 4)
+     *      - `am start --user 0 --windowingMode 4 -n '<component>'` + 폴링
+     *      - 실패 시 mode=4 스택으로 `am stack move-task` + 폴링 → 그래도 실패 시 1회 재시도 + 폴링
+     *   4) 비율: `am stack list` bounds 파싱 → `am stack resize-docked-stack` → 재확인(±3%)
+     *      → 실패하거나 파싱 실패 시 기존 input swipe 폴백
      *
-     * 블로킹 호출(수 초)이므로 작업 스레드에서 불러야 한다.
+     * 블로킹 호출(수 초 ~ 수십 초)이므로 작업 스레드에서 불러야 한다.
      */
     fun executeSplitViaAdb(context: Context, host: String, port: Int, preset: Preset): SplitOutcome {
         val endpoint = Endpoint(host, port)
@@ -418,39 +440,80 @@ object AdbConnector {
         val steps = mutableListOf<String>()
         val diag = mutableListOf<String>()
 
+        fun saveDiag() {
+            SplitDiagnostics.save(app, "adb-shell", diag + steps)
+        }
+
         if (!hasStoredKey(app)) {
             steps.add("저장된 ADB 키 없음 — ADB 2분할 건너뜀")
-            SplitDiagnostics.save(app, "adb-shell", listOf("저장된 ADB 키 없음 — ADB 2분할 건너뜀"))
-            return SplitOutcome(false, endpoint, "none", steps)
-        }
-        val keyPair = try {
-            loadOrCreateKeyPair(app)
-        } catch (e: Exception) {
-            steps.add("ADB 키 준비 실패: ${technicalDetail(e)}")
-            SplitDiagnostics.save(app, "adb-shell", steps)
+            saveDiag()
             return SplitOutcome(false, endpoint, "none", steps)
         }
         val leftComponent = launchComponent(app, preset.leftPackage)
         val rightComponent = launchComponent(app, preset.rightPackage)
         if (leftComponent == null || rightComponent == null) {
             steps.add("앱 실행 컴포넌트를 찾지 못했습니다 (left=${preset.leftPackage}, right=${preset.rightPackage})")
-            SplitDiagnostics.save(app, "adb-shell", steps)
+            saveDiag()
             return SplitOutcome(false, endpoint, "none", steps)
         }
 
         val timing = PresetStore.loadTiming(app)
-        var dadb: Dadb? = null
-        try {
-            dadb = Dadb.create(
-                host = endpoint.host,
-                port = endpoint.port,
-                keyPair = keyPair,
-                connectTimeout = QUICK_CONNECT_TIMEOUT_MS,
-                socketTimeout = QUICK_SOCKET_TIMEOUT_MS
-            )
+        var loggedShellError = false
 
-            // 0) 해상도 — wm size 와 realScreenSize 를 함께 읽어 진단 로그에 남긴다 (v1.4.3)
-            val wmOut = runShellText(dadb, "wm size")
+        fun sh(command: String): ShellOutcome {
+            val r = executeShell(app, host, port, command)
+            if (r.exitCode < 0 && !loggedShellError) {
+                loggedShellError = true
+                diag.add("ADB 셸 실패: ${r.message.take(200)} · authPending=${r.authPending}")
+            }
+            return r
+        }
+
+        fun shellText(command: String): String = sh(command).output
+
+        fun cmd(label: String, command: String): Boolean {
+            val r = sh(command)
+            val out = r.output.trim()
+            val msg = r.message.trim()
+            val failed = !r.ok || looksLikeShellError(out) || looksLikeShellError(msg)
+            val summary = buildString {
+                append(label).append(if (failed) " ✗" else " ✓")
+                append(" · exit ").append(r.exitCode)
+                if (out.isNotEmpty()) append(" · ").append(out.replace('\n', ' ').take(220))
+                if (msg.isNotEmpty() && msg != "ok") append(" · ").append(msg.replace('\n', ' ').take(220))
+            }
+            steps.add(summary)
+            Log.i(TAG, "ADB step: $summary")
+            return !failed
+        }
+
+        fun findTask(component: String): SplitCommands.TaskState {
+            val pkg = component.substringBefore('/')
+            val out = shellText(SplitCommands.taskStateDumpCommand(pkg))
+            return SplitCommands.parseTaskState(out, pkg, component)
+        }
+
+        fun traceState(label: String, state: SplitCommands.TaskState) {
+            diag.add("$label task=${state.taskId} mode=${state.mode}")
+        }
+
+        fun waitForMode(component: String, mode: Int, label: String): Boolean {
+            var last = SplitCommands.TaskState()
+            for (i in 1..SplitCommands.POLL_ATTEMPTS) {
+                sleepQuietly(SplitCommands.POLL_MS)
+                last = findTask(component)
+                if (last.taskId >= 0 && last.mode == mode) {
+                    diag.add("$label poll=$i task=${last.taskId} mode=${last.mode} ✓")
+                    return true
+                }
+            }
+            diag.add("$label 실패 task=${last.taskId} mode=${last.mode} (${SplitCommands.POLL_ATTEMPTS}회 폴링)")
+            return false
+        }
+
+        try {
+            // 0) 해상도 — wm size 와 realScreenSize 를 함께 읽어 진단 로그에 남긴다
+            val wmOut = shellText("wm size")
             val wmSize = SplitCommands.parseWmSize(wmOut)
             val real = realScreenSize(app)
             val screenW = if (real.x > 0) real.x else wmSize?.width ?: 0
@@ -459,126 +522,178 @@ object AdbConnector {
                 "해상도: ${screenW}x${screenH} · wm size=" +
                     (wmSize?.let { "${it.width}x${it.height}" } ?: "파싱 실패")
             )
-
-            // 1) 왼쪽/위 앱 → 분할 기본(primary) 창
-            val leftOk = runStep(dadb, "left primary", SplitCommands.launchSplitPrimary(leftComponent), steps) ||
-                runStep(dadb, "left plain", SplitCommands.launchPlain(leftComponent), steps)
-            if (!leftOk) {
-                diag.addAll(steps)
-                SplitDiagnostics.save(app, "adb-shell", diag)
-                Log.w(TAG, "ADB 2분할: 첫 앱 실행 실패\n" + steps.joinToString("\n"))
-                return SplitOutcome(false, endpoint, "none", steps)
-            }
-            diag.add("am start: " + steps.lastOrNull().orEmpty().take(180))
-            sleepQuietly(
-                timing.delaySplitMs.coerceIn(MIN_SPLIT_DELAY_MS, TimingSettings.MAX_WAIT).toLong()
+            diag.add(
+                "left=${preset.leftPackage} right=${preset.rightPackage} ratio=${preset.firstRatio}% vertical=${preset.vertical}"
             )
 
-            // 2) 오른쪽/아래 앱 → 분할 보조(secondary) 창
-            var rightOk = runStep(dadb, "right secondary", SplitCommands.launchSplitSecondary(rightComponent), steps)
-            if (!rightOk) {
-                rightOk = runStep(dadb, "right adjacent", SplitCommands.launchAdjacent(rightComponent), steps)
+            // 1) 왼쪽/위 앱 → 분할 primary(mode 3)
+            val initial = findTask(leftComponent)
+            traceState("primary-initial", initial)
+            var primaryOk: Boolean
+            if (initial.taskId < 0) {
+                // 콜드 스타트: 아직 task 가 없다
+                cmd("left primary", SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY))
+                primaryOk = waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-cold")
+                if (!primaryOk) {
+                    diag.add("primary-cold-retry")
+                    if (cmd("left primary retry", SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY))) {
+                        primaryOk = waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-cold-retry")
+                    }
+                }
+            } else if (initial.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) {
+                diag.add("primary-already-split task=${initial.taskId}")
+                primaryOk = true
+            } else {
+                // 이미 전체화면 등으로 떠 있는 task → 고스트 트릭
+                val ghostStarted = cmd("ghost start", SplitCommands.launchGhost())
+                var ghostStackId = -1
+                var ghostPolls = 0
+                while (ghostStarted && ghostPolls < SplitCommands.POLL_ATTEMPTS && ghostStackId < 0) {
+                    sleepQuietly(SplitCommands.POLL_MS)
+                    ghostPolls++
+                    ghostStackId = SplitCommands.findGhostStackId(shellText(SplitCommands.ghostStackDumpCommand()))
+                }
+                if (ghostStackId < 0) {
+                    diag.add("ghost-stack=missing ($ghostPolls polls)")
+                    primaryOk = false
+                } else {
+                    diag.add("ghost-stack=$ghostStackId ($ghostPolls polls)")
+                    val before = findTask(leftComponent)
+                    traceState("primary-before-move", before)
+                    val taskId = if (before.taskId >= 0) before.taskId else initial.taskId
+                    primaryOk = cmd("primary move-task", SplitCommands.moveTaskToStack(taskId, ghostStackId)) &&
+                        waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-moved")
+                }
             }
-            if (!rightOk) {
-                diag.addAll(steps)
-                SplitDiagnostics.save(app, "adb-shell", diag)
-                Log.w(TAG, "ADB 2분할: 두 번째 앱 실행 실패\n" + steps.joinToString("\n"))
+            diag.add("primary 결과: $primaryOk")
+
+            // 2) 오른쪽/아래 앱 → 분할 secondary(mode 4)
+            var secondaryOk = cmd(
+                "right secondary",
+                SplitCommands.launchInWindowingMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY)
+            ) && waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary")
+            if (!secondaryOk) {
+                val state = findTask(rightComponent)
+                val stackId = SplitCommands.findStackIdForMode(
+                    shellText(SplitCommands.stackModeDumpCommand()),
+                    SplitCommands.WINDOWING_SPLIT_SECONDARY
+                )
+                if (state.taskId >= 0 && stackId >= 0) {
+                    diag.add("move-existing task=${state.taskId} stack=$stackId")
+                    secondaryOk = cmd("secondary move-task", SplitCommands.moveTaskToStack(state.taskId, stackId)) &&
+                        waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary-moved")
+                } else {
+                    diag.add("move-existing-unavailable task=${state.taskId} stack=$stackId")
+                }
+            }
+            if (!secondaryOk) {
+                diag.add("secondary-mode4-retry")
+                secondaryOk = cmd(
+                    "right secondary retry",
+                    SplitCommands.launchInWindowingMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY)
+                ) && waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary-retry")
+            }
+            diag.add("secondary 결과: $secondaryOk")
+
+            val splitOk = primaryOk && secondaryOk
+            diag.add("split: primary=$primaryOk secondary=$secondaryOk")
+
+            // 3) 비율 직접 제어 — am stack list → resize-docked-stack → 재확인(±3%) → 실패 시 input swipe 폴백
+            if (!splitOk) {
+                saveDiag()
+                Log.w(TAG, "ADB 2분할 실패 (split=$splitOk)\n" + steps.joinToString("\n"))
                 return SplitOutcome(false, endpoint, "none", steps)
             }
-            diag.add("am start: " + steps.lastOrNull().orEmpty().take(180))
-            sleepQuietly(
-                timing.delaySecondAppMs.coerceIn(MIN_SECOND_DELAY_MS, TimingSettings.MAX_WAIT).toLong()
-            )
 
-            // 3) 스택 확인 — 왼쪽 앱이 밀려났으면 다시 primary 로, 오른쪽 앱이 secondary 에 없으면 다시 secondary 로 (v1.4.3)
-            val stacks1 = SplitCommands.parseSplitStacks(runShellText(dadb, "dumpsys activity stacks"))
-            diag.add("스택1: primary=${formatPackages(stacks1.primary)} secondary=${formatPackages(stacks1.secondary)}")
-            var stacksNow = stacks1
-            if (SplitCommands.shouldRePromoteLeft(stacks1, preset.leftPackage)) {
-                runStep(dadb, "left re-promote", SplitCommands.launchSplitPrimary(leftComponent), steps)
-                sleepQuietly(RECOVER_WAIT_MS)
-                stacksNow = SplitCommands.parseSplitStacks(runShellText(dadb, "dumpsys activity stacks"))
-                diag.add("스택2(왼쪽 보정 후): primary=${formatPackages(stacksNow.primary)} secondary=${formatPackages(stacksNow.secondary)}")
-            }
-            if (SplitCommands.shouldReLaunchSecondary(stacksNow, preset.rightPackage)) {
-                val reOk = runStep(dadb, "right re-secondary", SplitCommands.launchSplitSecondary(rightComponent), steps) ||
-                    runStep(dadb, "right re-adjacent", SplitCommands.launchAdjacent(rightComponent), steps)
-                if (reOk) {
-                    sleepQuietly(RECOVER_WAIT_MS)
-                    val stacks3 = SplitCommands.parseSplitStacks(runShellText(dadb, "dumpsys activity stacks"))
-                    diag.add("스택3(오른쪽 보정 후): primary=${formatPackages(stacks3.primary)} secondary=${formatPackages(stacks3.secondary)}")
-                    if (SplitCommands.shouldRePromoteLeft(stacks3, preset.leftPackage)) {
-                        runStep(dadb, "left re-promote2", SplitCommands.launchSplitPrimary(leftComponent), steps)
-                        sleepQuietly(RECOVER_WAIT_MS)
+            if (!timing.autoDragRatio) {
+                diag.add("비율 자동 조절 꺼짐 — 비율 설정 생략")
+            } else {
+                val percent = preset.firstRatio
+                val beforeList = shellText(SplitCommands.AM_STACK_LIST)
+                val pair = SplitCommands.parseStackBounds(beforeList)
+                diag.add("stack bounds: primary=${pair.primary ?: "없음"} secondary=${pair.secondary ?: "없음"}")
+                val plan = SplitCommands.planRatio(pair.primary, pair.secondary, percent)
+                var directOk = false
+                var ratioOk = false
+                if (plan != null) {
+                    diag.add("ratio 목표: percent=$percent axis=${plan.axis} divider=${plan.dividerPx} target=${plan.target}")
+                    directOk = cmd("ratio resize", SplitCommands.resizeDockedStack(plan.target))
+                } else {
+                    diag.add("ratio: bounds 파싱/방향 판별 실패 — input swipe 폴백")
+                    if (beforeList.isNotBlank()) {
+                        diag.add("am stack list(before): " + beforeList.replace('\n', ' ').take(700))
+                    }
+                }
+                if (directOk) {
+                    val after1 = shellText(SplitCommands.AM_STACK_LIST)
+                    val pair1 = SplitCommands.parseStackBounds(after1)
+                    var check = SplitCommands.verifyRatio(pair1.primary, pair1.secondary, percent)
+                    diag.add("ratio verify1: ok=${check.ok} expected=${check.expectedPercent} actual=${check.actualPercent} axis=${check.axis}")
+                    if (!check.ok) {
+                        // 한 번 더 목표를 다시 계산해 재시도
+                        val plan2 = SplitCommands.planRatio(pair1.primary, pair1.secondary, percent)
+                        if (plan2 != null) {
+                            diag.add("ratio 목표2: axis=${plan2.axis} divider=${plan2.dividerPx} target=${plan2.target}")
+                            cmd("ratio resize retry", SplitCommands.resizeDockedStack(plan2.target))
+                            val after2 = shellText(SplitCommands.AM_STACK_LIST)
+                            val pair2 = SplitCommands.parseStackBounds(after2)
+                            check = SplitCommands.verifyRatio(pair2.primary, pair2.secondary, percent)
+                            diag.add("ratio verify2: ok=${check.ok} expected=${check.expectedPercent} actual=${check.actualPercent} axis=${check.axis}")
+                            if (!check.ok && after2.isNotBlank()) {
+                                diag.add("am stack list(after): " + after2.replace('\n', ' ').take(700))
+                            }
+                        } else if (after1.isNotBlank()) {
+                            diag.add("am stack list(after): " + after1.replace('\n', ' ').take(700))
+                        }
+                    }
+                    if (check.ok) {
+                        ratioOk = true
+                        val axisLabel = if (check.axis == "Y") "상하" else "좌우"
+                        steps.add("ratio ✓ · $axisLabel ${check.actualPercent}% (목표 ${check.expectedPercent}%, ±3% 이내)")
+                    }
+                }
+                if (!ratioOk) {
+                    // 기존 input swipe 폴백
+                    if (screenW > 0 && screenH > 0) {
+                        val axis = if (preset.vertical) "y" else "x"
+                        val divider = SplitCommands.parseDividerCenter(
+                            shellText("dumpsys window windows"),
+                            preset.vertical
+                        )
+                        val target = SplitCommands.targetDividerPx(percent, preset.vertical, screenW, screenH)
+                        diag.add(
+                            "스와이프 폴백: 분할선 감지=" +
+                                (divider?.let { "$axis=$it" } ?: "실패(중앙 50% 기준)") +
+                                " · 목표 $axis=$target (${percent}%)"
+                        )
+                        cmd(
+                            "ratio swipe fallback",
+                            SplitCommands.swipeForRatio(percent, preset.vertical, screenW, screenH, timing.dragDurationMs, divider)
+                        )
+                        val dividerAfter = SplitCommands.parseDividerCenter(
+                            shellText("dumpsys window windows"),
+                            preset.vertical
+                        )
+                        diag.add("스와이프 후 분할선: " + (dividerAfter?.let { "$axis=$it" } ?: "감지 실패"))
+                        val afterList = shellText(SplitCommands.AM_STACK_LIST)
+                        val pairAfter = SplitCommands.parseStackBounds(afterList)
+                        val finalCheck = SplitCommands.verifyRatio(pairAfter.primary, pairAfter.secondary, percent)
+                        diag.add("폴백 후 비율: actual=${finalCheck.actualPercent}% (목표 ${finalCheck.expectedPercent}%)")
+                    } else {
+                        diag.add("스와이프 폴백 불가 — 화면 크기 없음")
                     }
                 }
             }
 
-            // 4) 비율 보정 — 실제 분할선 좌표를 dumpsys 에서 읽으면 그 위치에서, 못 읽으면 50% 중앙에서 출발 (v1.4.3)
-            if (timing.autoDragRatio && kotlin.math.abs(preset.firstRatio - 50) >= 2 && screenW > 0 && screenH > 0) {
-                val axis = if (preset.vertical) "y" else "x"
-                val divider = SplitCommands.parseDividerCenter(
-                    runShellText(dadb, "dumpsys window windows"),
-                    preset.vertical
-                )
-                val target = SplitCommands.targetDividerPx(preset.firstRatio, preset.vertical, screenW, screenH)
-                diag.add(
-                    "분할선 감지: " + (divider?.let { "$axis=$it" } ?: "실패(중앙 50% 기준)") +
-                        " · 목표 $axis=$target (${preset.firstRatio}%)"
-                )
-                if (divider != null && kotlin.math.abs(divider - target) <= DIVIDER_TOLERANCE_PX) {
-                    steps.add("ratio 유지 ✓ · $axis=$divider (목표 $target)")
-                } else {
-                    val swipe = SplitCommands.swipeForRatio(
-                        preset.firstRatio,
-                        preset.vertical,
-                        screenW,
-                        screenH,
-                        timing.dragDurationMs,
-                        divider
-                    )
-                    runStep(dadb, "ratio swipe", swipe, steps)
-                }
-                val dividerAfter = SplitCommands.parseDividerCenter(
-                    runShellText(dadb, "dumpsys window windows"),
-                    preset.vertical
-                )
-                diag.add("스와이프 후 분할선: " + (dividerAfter?.let { "$axis=$it" } ?: "감지 실패"))
-            } else if (!timing.autoDragRatio) {
-                diag.add("비율 자동 드래그 꺼짐 — 스와이프 생략")
-            } else {
-                diag.add("비율 ${preset.firstRatio}% (50% 근처) — 스와이프 생략")
-            }
-
-            diag.addAll(steps)
-            SplitDiagnostics.save(app, "adb-shell", diag)
-            Log.i(TAG, "ADB 2분할 실행 완료\n" + steps.joinToString("\n"))
+            saveDiag()
+            Log.i(TAG, "ADB 2분할 실행 완료 (split=$splitOk)\n" + steps.joinToString("\n"))
             return SplitOutcome(true, endpoint, "adb-shell", steps)
         } catch (e: Throwable) {
             steps.add("오류: ${technicalDetail(e)}")
             diag.add("오류: ${technicalDetail(e)}")
-            SplitDiagnostics.save(app, "adb-shell", diag + steps)
+            saveDiag()
             Log.w(TAG, "ADB 2분할 실행 실패\n" + steps.joinToString("\n"))
             return SplitOutcome(false, endpoint, "none", steps)
-        } finally {
-            try {
-                dadb?.close()
-            } catch (_: Throwable) {
-                // 연결 정리는 조용히
-            }
-        }
-    }
-
-    private fun formatPackages(packages: Set<String>): String =
-        if (packages.isEmpty()) "없음" else packages.joinToString(",")
-
-    /** 실패해도 빈 문자열을 돌려주는 셸 조회 (wm size / dumpsys 등) */
-    private fun runShellText(dadb: Dadb, command: String): String {
-        return try {
-            runShell(dadb, command).output
-        } catch (e: Throwable) {
-            Log.w(TAG, "셸 조회 실패: $command", e)
-            ""
         }
     }
 
@@ -606,26 +721,186 @@ object AdbConnector {
         }
     }
 
-    /** 셸 명령 1개를 실행하고 성공 여부를 steps 로그에 남긴다 */
-    private fun runStep(dadb: Dadb, label: String, command: String, steps: MutableList<String>): Boolean {
-        val result = try {
-            runShell(dadb, command)
+    // ---------------------------------------------------------------------
+    // v1.4.4 — 단일 ADB 연결 캐시 + 빠른 타임아웃 셸 (BydAutoSplit LocalAdbShell 이식)
+    // ---------------------------------------------------------------------
+
+    /** 셸 명령 1회 실행 결과 */
+    data class ShellOutcome(
+        val ok: Boolean,
+        val exitCode: Int,
+        val output: String,
+        val message: String,
+        val authPending: Boolean = false
+    )
+
+    private val CONNECTION_LOCK = Any()
+    private var cachedConnection: Dadb? = null
+    private var cachedEndpoint: Endpoint? = null
+    private val adbExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, ADB_THREAD_NAME).apply { isDaemon = true }
+    }
+
+    /** 400ms TCP 연결로 host:port 가 열려 있는지 빠르게 확인한다 (authPending 팝업 허용 대기 판별용) */
+    fun isPortOpen(
+        host: String = DEFAULT_HOST,
+        port: Int = DEFAULT_PORT,
+        timeoutMs: Int = PORT_PROBE_TIMEOUT_MS
+    ): Boolean {
+        var socket: Socket? = null
+        return try {
+            socket = Socket()
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: Throwable) {
+                // 정리는 조용히
+            }
+        }
+    }
+
+    /**
+     * 캐시된 단일 Dadb 연결로 셸 명령을 실행한다.
+     * - 락으로 보호된 정적 연결 캐시를 재사용하고, 단일 스레드 executor 로 명령을 직렬화한다.
+     * - 연결 계열 오류(exitCode < 0)면 연결을 닫고 1회 자동 재시도한다.
+     */
+    fun executeShell(context: Context, host: String, port: Int, command: String): ShellOutcome {
+        val app = context.applicationContext
+        if (Thread.currentThread().name == ADB_THREAD_NAME) {
+            return executeShellSync(app, host, port, command)
+        }
+        return try {
+            adbExecutor.submit<ShellOutcome> { executeShellSync(app, host, port, command) }
+                .get(SHELL_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            closeConnection()
+            ShellOutcome(false, -1, "", "셸 응답 시간 초과", isPortOpen(host, port))
         } catch (e: Throwable) {
-            steps.add("$label ✗ ${e::class.java.simpleName}: ${e.message}")
-            return false
+            ShellOutcome(false, -1, "", technicalDetail(e), false)
         }
-        val out = result.output.trim()
-        val err = result.error.trim()
-        val failed = result.exitCode != 0 || looksLikeShellError(out) || looksLikeShellError(err)
-        val summary = buildString {
-            append(label).append(if (failed) " ✗" else " ✓")
-            append(" · exit ").append(result.exitCode)
-            if (out.isNotEmpty()) append(" · ").append(out.replace('\n', ' ').take(220))
-            if (err.isNotEmpty()) append(" · err ").append(err.replace('\n', ' ').take(220))
+    }
+
+    private fun executeShellSync(context: Context, host: String, port: Int, command: String): ShellOutcome {
+        val first = executeShellOnce(context, host, port, command)
+        if (first.ok || first.exitCode >= 0) return first
+        // 연결이 끊겼거나 인증이 풀린 경우 → 연결을 닫고 1회 자동 재시도
+        closeConnection()
+        val second = executeShellOnce(context, host, port, command)
+        if (second.ok) return second
+        return second.copy(message = "first=${first.message}; retry=${second.message}")
+    }
+
+    private fun executeShellOnce(context: Context, host: String, port: Int, command: String): ShellOutcome {
+        return try {
+            val dadb = synchronized(CONNECTION_LOCK) { getConnectionLocked(context, host, port) }
+            val response = synchronized(CONNECTION_LOCK) { dadb.shell(command) }
+            val out = response.output
+            val err = response.errorOutput.trim()
+            val ok = response.exitCode == 0
+            val message = when {
+                ok -> "ok"
+                err.isNotEmpty() -> err
+                out.isNotBlank() -> out.trim()
+                else -> "exit=${response.exitCode}"
+            }
+            ShellOutcome(ok, response.exitCode, out, message, false)
+        } catch (e: Throwable) {
+            closeConnection()
+            val portOpen = isPortOpen(host, port)
+            ShellOutcome(false, -1, "", technicalDetail(e), portOpen)
         }
-        steps.add(summary)
-        Log.i(TAG, "ADB step: $summary")
-        return !failed
+    }
+
+    private fun getConnectionLocked(context: Context, host: String, port: Int): Dadb {
+        val endpoint = Endpoint(host, port)
+        val existing = cachedConnection
+        if (existing != null && cachedEndpoint == endpoint) return existing
+        closeConnectionLocked()
+        if (!isPortOpen(host, port)) {
+            throw IOException("${endpoint.display()}가 열려 있지 않습니다")
+        }
+        val keyPair = loadOrCreateKeyPair(context.applicationContext)
+        val created = connectWithTimeout(host, port, keyPair, CACHED_CONNECT_TIMEOUT_MS.toLong())
+            ?: throw IOException("ADB 인증 대기 또는 연결 시간 초과")
+        cachedConnection = created
+        cachedEndpoint = endpoint
+        return created
+    }
+
+    /**
+     * 별도 스레드에서 `Dadb.create` + `echo ok` 프로브를 실행하고 최대 timeoutMs(2.5초)만 기다린다.
+     * 시간이 지나면 스레드를 인터럽트하고 null 을 돌려준다 (BydAutoSplit LocalAdbShell.connectWithTimeout 이식).
+     */
+    private fun connectWithTimeout(host: String, port: Int, keyPair: AdbKeyPair, timeoutMs: Long): Dadb? {
+        val result = AtomicReference<Dadb?>()
+        val error = AtomicReference<Throwable?>()
+        val cancelled = AtomicBoolean(false)
+        val thread = Thread({
+            var created: Dadb? = null
+            try {
+                created = Dadb.create(
+                    host = host,
+                    port = port,
+                    keyPair = keyPair,
+                    connectTimeout = timeoutMs.toInt(),
+                    socketTimeout = CACHED_SOCKET_TIMEOUT_MS
+                )
+                val probe = created.shell("echo ok")
+                if (probe.exitCode != 0) {
+                    throw IOException("echo ok 프로브 실패 (exit=${probe.exitCode})")
+                }
+                if (cancelled.get()) {
+                    try {
+                        created.close()
+                    } catch (_: Throwable) {
+                        // 정리는 조용히
+                    }
+                } else {
+                    result.set(created)
+                }
+            } catch (e: Throwable) {
+                try {
+                    created?.close()
+                } catch (_: Throwable) {
+                    // 정리는 조용히
+                }
+                error.set(e)
+            }
+        }, "carsplit-adb-connect")
+        thread.isDaemon = true
+        thread.start()
+        thread.join(timeoutMs)
+        if (thread.isAlive) {
+            cancelled.set(true)
+            thread.interrupt()
+            return null
+        }
+        val failure = error.get()
+        if (failure != null) {
+            throw (failure as? Exception) ?: IOException(failure)
+        }
+        return result.get()
+    }
+
+    private fun closeConnection() {
+        synchronized(CONNECTION_LOCK) {
+            closeConnectionLocked()
+        }
+    }
+
+    private fun closeConnectionLocked() {
+        val connection = cachedConnection
+        cachedConnection = null
+        cachedEndpoint = null
+        try {
+            connection?.close()
+        } catch (_: Throwable) {
+            // 정리는 조용히
+        }
     }
 
     /** 셸 명령 출력이 실패를 알리는지 (am start 는 종료 코드 0이어도 'Error:' 를 찍는 경우가 있다) */

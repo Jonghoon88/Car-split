@@ -35,6 +35,15 @@
             android:label="@string/editor_title"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- v1.4.4 — 고스트 트릭용 투명 액티비티: 분할 primary 스택을 만든 뒤 스스로 finish (4500ms) -->
+        <activity
+            android:name=".SplitGhostActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".SplitScreenService"
             android:exported="true"

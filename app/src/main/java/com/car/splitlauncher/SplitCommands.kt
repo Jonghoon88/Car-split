@@ -1,5 +1,7 @@
 package com.car.splitlauncher
 
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -264,5 +266,361 @@ object SplitCommands {
         if (rightPackage in stacks.secondary) return false
         if (stacks.primary.isEmpty() && stacks.secondary.isEmpty()) return false
         return true
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.4.4 — BydAutoSplit 1.2.0 순수 ADB 분할 엔진 이식 (순수 JVM 테스트 대상)
+    // ---------------------------------------------------------------------
+
+    /** 상태 폴링 횟수/간격 — BydAutoSplit `SplitScreenController` 와 동일 */
+    const val POLL_ATTEMPTS = 12
+    const val POLL_MS = 250L
+
+    /** 고스트 트릭에 쓰는 투명 액티비티 컴포넌트 */
+    const val GHOST_ACTIVITY_COMPONENT =
+        "com.car.splitlauncher/com.car.splitlauncher.SplitGhostActivity"
+
+    /** `am stack list` 명령 */
+    const val AM_STACK_LIST = "am stack list"
+
+    /** `am stack`/`dumpsys` 에서 읽은 화면 사각형 [left,top][right,bottom] */
+    data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
+
+        /** `am stack resize-docked-stack` 에 넘기는 "l t r b" */
+        fun rectArgs(): String = "$left $top $right $bottom"
+
+        override fun toString(): String = "[$left,$top][$right,$bottom]"
+    }
+
+    /** `dumpsys activity activities` 에서 읽은 앱 task 의 id 와 분할 모드(3/4, 전체화면=-1) */
+    data class TaskState(val taskId: Int = -1, val mode: Int = -1)
+
+    /** `am stack list` 에서 읽은 분할 스택 두 개의 bounds */
+    data class StackBounds(val primary: Bounds? = null, val secondary: Bounds? = null)
+
+    /** resize-docked-stack 으로 만들 목표 primary 사각형 */
+    data class RatioPlan(
+        val axis: String,
+        val dividerPx: Int,
+        val target: Bounds
+    )
+
+    /** 비율 적용 후 `am stack list` 재확인 결과 */
+    data class RatioCheck(
+        val ok: Boolean,
+        val expectedPercent: Int,
+        val actualPercent: Int,
+        val axis: String?,
+        val detail: String
+    )
+
+    /** 셸 인용 (mksh/sh 용 작은따옴표) */
+    fun quote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
+    /**
+     * v1.4.4 주 경로: `am start --user 0 --windowingMode <mode> -n '<component>'`
+     * — `-f` 플래그 없이 windowingMode 만 지정한다 (BydAutoSplit 1.2.0 방식).
+     */
+    fun launchInWindowingMode(component: String, mode: Int): String =
+        "am start --user 0 --windowingMode $mode -n ${quote(component)}"
+
+    /** 고스트 트릭: 투명 액티비티를 분할 primary(mode 3)로 띄워 빈 분할 스택을 만든다 */
+    fun launchGhost(): String =
+        launchInWindowingMode(GHOST_ACTIVITY_COMPONENT, WINDOWING_SPLIT_PRIMARY)
+
+    /** 기존 task 를 지정한 스택으로 끌어온다 */
+    fun moveTaskToStack(taskId: Int, stackId: Int): String =
+        "am stack move-task $taskId $stackId true"
+
+    /** `dumpsys activity activities | grep ...` — 대상 패키지의 task/mode 만 추린다 */
+    fun taskStateDumpCommand(packageName: String): String {
+        val pkg = packageName.replace("'", "")
+        return "dumpsys activity activities | grep -E " +
+            "'Stack #|ActivityStack|mWindowingMode=|TaskRecord\\{|Task\\{|$pkg/'"
+    }
+
+    /** 고스트 스택 id 를 찾기 위한 dumpsys */
+    fun ghostStackDumpCommand(): String =
+        "dumpsys activity activities | grep -E 'Stack #|ActivityStack|SplitGhostActivity'"
+
+    /** mode(3/4) 스택 id 를 찾기 위한 dumpsys */
+    fun stackModeDumpCommand(): String =
+        "dumpsys activity activities | grep -E 'Stack #|ActivityStack|mWindowingMode='"
+
+    /** 비율 직접 제어: `am stack resize-docked-stack <l> <t> <r> <b> <l> <t> <r> <b>` */
+    fun resizeDockedStack(target: Bounds): String =
+        "am stack resize-docked-stack ${target.rectArgs()} ${target.rectArgs()}"
+
+    /** 정수 좌표로 직접 만들 때 */
+    fun resizeDockedStack(left: Int, top: Int, right: Int, bottom: Int): String =
+        resizeDockedStack(Bounds(left, top, right, bottom))
+
+    private val HASH_NUMBER = Regex("""#(\d+)""")
+    private val WINDOWING_EQ = Regex("""(?:m)?windowingmode=(\d+)""", RegexOption.IGNORE_CASE)
+    private val MODE_FULLSCREEN = Regex("""(?:^|\s)(?:m)?mode=fullscreen\b""", RegexOption.IGNORE_CASE)
+
+    private fun firstHashNumber(text: String): Int {
+        HASH_NUMBER.find(text)?.let { m ->
+            return m.groupValues[1].toIntOrNull() ?: -1
+        }
+        return -1
+    }
+
+    /** `Stack #7:` / `ActivityStack{... #7}` 줄에서 스택 id 추출 */
+    fun extractStackId(line: String): Int {
+        val t = line.trim()
+        if (t.contains("Stack #") || t.contains("ActivityStack")) return firstHashNumber(t)
+        return -1
+    }
+
+    /** `TaskRecord{... #41 ...}` / `Task{... #41 ...}` 줄에서 task id 추출 */
+    fun extractTaskId(line: String): Int {
+        val t = line.trim()
+        if (t.contains("Task{") || t.contains("TaskRecord{")) return firstHashNumber(t)
+        return -1
+    }
+
+    /**
+     * 한 줄에서 분할 윈도잉 모드를 읽는다.
+     * @return 3=split-screen-primary, 4=split-screen-secondary, -1=전체화면 명시, null=모드 정보 없음
+     */
+    fun modeFromLine(line: String): Int? {
+        val lower = line.lowercase(Locale.US)
+        if (lower.contains("split-screen-primary")) return WINDOWING_SPLIT_PRIMARY
+        if (lower.contains("split-screen-secondary")) return WINDOWING_SPLIT_SECONDARY
+        WINDOWING_EQ.find(lower)?.let { m ->
+            val v = m.groupValues[1].toIntOrNull() ?: return -1
+            return when (v) {
+                WINDOWING_SPLIT_PRIMARY -> WINDOWING_SPLIT_PRIMARY
+                WINDOWING_SPLIT_SECONDARY -> WINDOWING_SPLIT_SECONDARY
+                else -> -1
+            }
+        }
+        if (MODE_FULLSCREEN.containsMatchIn(lower)) return -1
+        return null
+    }
+
+    /**
+     * `dumpsys activity activities | grep ...` 출력에서 대상 앱 task 의 (taskId, mode) 를 찾는다.
+     *
+     * Android 10 출력 예:
+     *   Stack #7: type=standard mode=split-screen-primary
+     *   mWindowingMode=split-screen-primary mDisplayWindowingMode=fullscreen
+     *     * TaskRecord{bbb #41 A=com.nhn.android.nmap U=0 StackId=7 sz=1}
+     *       * Hist #0: ActivityRecord{ccc u0 com.nhn.android.nmap/.MapActivity t41}
+     *
+     * 스택 헤더/모드 줄에서 현재 스택의 모드를 기억하고, TaskRecord 줄의 affinity(A=pkg) 나
+     * 하위 ActivityRecord 줄(pkg/)이 대상과 맞으면 그 task 를 돌려준다.
+     * 못 찾으면 taskId=-1, mode=-1.
+     */
+    fun parseTaskState(output: String?, packageName: String, component: String? = null): TaskState {
+        if (output.isNullOrBlank() || packageName.isBlank()) return TaskState()
+        val pkg = packageName.trim()
+        val normalizedComponent = component?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { normalizeComponent(it) }
+        val shortComponent = component?.trim()?.takeIf { it.isNotEmpty() }
+        val affinity = Regex("""\bA=(?:\d+:)?${Regex.escape(pkg)}(?=[\s/},]|$)""")
+
+        var currentMode = -1
+        var pendingTaskId = -1
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            if (extractStackId(line) >= 0) {
+                currentMode = modeFromLine(line) ?: -1
+                pendingTaskId = -1
+                continue
+            }
+            modeFromLine(line)?.let { currentMode = it }
+            val taskId = extractTaskId(line)
+            if (taskId >= 0) {
+                if (matchesTarget(line, pkg, normalizedComponent, shortComponent, affinity)) {
+                    return TaskState(taskId, currentMode)
+                }
+                pendingTaskId = taskId
+                continue
+            }
+            if (pendingTaskId >= 0 && matchesTarget(line, pkg, normalizedComponent, shortComponent, affinity)) {
+                return TaskState(pendingTaskId, currentMode)
+            }
+        }
+        return TaskState()
+    }
+
+    private fun normalizeComponent(item: String): String {
+        val trimmed = item.trim()
+        val slash = trimmed.indexOf('/')
+        if (slash <= 0 || slash == trimmed.length - 1) return trimmed
+        val pkg = trimmed.substring(0, slash)
+        val cls = trimmed.substring(slash + 1)
+        val fullCls = if (cls.startsWith(".")) pkg + cls else cls
+        return "$pkg/$fullCls"
+    }
+
+    private fun matchesTarget(
+        line: String,
+        pkg: String,
+        normalizedComponent: String?,
+        shortComponent: String?,
+        affinity: Regex
+    ): Boolean {
+        if (affinity.containsMatchIn(line)) return true
+        if (line.contains("$pkg/")) return true
+        if (normalizedComponent != null && line.contains(normalizedComponent)) return true
+        if (shortComponent != null && line.contains(shortComponent)) return true
+        return false
+    }
+
+    /** 고스트 액티비티가 들어 있는 스택 id 를 찾는다 (못 찾으면 -1) */
+    fun findGhostStackId(output: String?, ghostName: String = "SplitGhostActivity"): Int {
+        if (output.isNullOrBlank()) return -1
+        var stackId = -1
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val sid = extractStackId(line)
+            if (sid >= 0) {
+                stackId = sid
+                continue
+            }
+            if (stackId >= 0 && line.contains(ghostName)) return stackId
+        }
+        return -1
+    }
+
+    /** 지정한 windowingMode(3/4) 스택 id 를 찾는다 (못 찾으면 -1) */
+    fun findStackIdForMode(output: String?, mode: Int): Int {
+        if (output.isNullOrBlank()) return -1
+        var stackId = -1
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val sid = extractStackId(line)
+            if (sid >= 0) stackId = sid
+            if (stackId >= 0 && modeFromLine(line) == mode) return stackId
+        }
+        return -1
+    }
+
+    private val STACK_ID_PREFIX = "Stack id="
+    private val STACK_BOUNDS = Regex("""bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
+    private val WINDOWING_MODE = Regex("""mWindowingMode=([A-Za-z0-9_-]+)""")
+
+    /**
+     * `am stack list` 출력에서 split-screen-primary / secondary 스택의 bounds 를 읽는다.
+     *
+     *   Stack id=7 bounds=[0,0][1152,1080] displayId=0 userId=0
+     *    configuration={... winConfig={ ... mWindowingMode=split-screen-primary mDisplayWindowingMode=fullscreen ...}}
+     *
+     * `Stack id=` 줄의 bounds 를 그 스택 블록의 bounds 로 두고, 블록 안에서 읽은
+     * `mWindowingMode=split-screen-primary|secondary` 로 어느 쪽 스택인지 구분한다.
+     */
+    fun parseStackBounds(output: String?): StackBounds {
+        if (output.isNullOrBlank()) return StackBounds()
+        var current: Bounds? = null
+        var currentMode: String? = null
+        var primary: Bounds? = null
+        var secondary: Bounds? = null
+
+        fun flush() {
+            val mode = currentMode
+            val bounds = current
+            if (bounds != null && mode != null) {
+                if (mode.contains("split-screen-primary")) primary = bounds
+                if (mode.contains("split-screen-secondary")) secondary = bounds
+            }
+            currentMode = null
+        }
+
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.startsWith(STACK_ID_PREFIX)) {
+                flush()
+                current = STACK_BOUNDS.find(line)?.let { m ->
+                    Bounds(
+                        m.groupValues[1].toInt(),
+                        m.groupValues[2].toInt(),
+                        m.groupValues[3].toInt(),
+                        m.groupValues[4].toInt()
+                    )
+                }
+                continue
+            }
+            if (current == null) continue
+            WINDOWING_MODE.find(line)?.let { m -> currentMode = m.groupValues[1] }
+        }
+        flush()
+        return StackBounds(primary, secondary)
+    }
+
+    /**
+     * primary/secondary bounds 와 목표 비율(%)로 `resize-docked-stack` 에 넘길 primary 목표 사각형을 계산한다.
+     * 분할선(divider) 폭/높이는 제외하고, primary 의 시작 변에서 (전체 - divider) * percent 지점까지 확장한다.
+     *
+     * @return 지원하지 않는 배치이거나 크기가 이상하면 null
+     */
+    fun planRatio(primary: Bounds?, secondary: Bounds?, percent: Int): RatioPlan? {
+        if (primary == null || secondary == null) return null
+        val pct = percent.coerceIn(10, 90)
+
+        // 상하 분할(위/아래): 좌우 변이 같고 primary 가 secondary 위
+        if (primary.left == secondary.left && primary.right == secondary.right && primary.bottom <= secondary.top) {
+            val divider = secondary.top - primary.bottom
+            val total = (secondary.bottom - primary.top) - divider
+            if (total <= 0) return null
+            val bottom = primary.top + (total * pct / 100.0).roundToInt()
+            return RatioPlan("Y", divider, Bounds(primary.left, primary.top, primary.right, bottom))
+        }
+
+        // 좌우 분할(왼쪽/오른쪽): 위/아래 변이 같고 primary 가 secondary 왼쪽
+        if (primary.top == secondary.top && primary.bottom == secondary.bottom && primary.right <= secondary.left) {
+            val divider = secondary.left - primary.right
+            val total = (secondary.right - primary.left) - divider
+            if (total <= 0) return null
+            val right = primary.left + (total * pct / 100.0).roundToInt()
+            return RatioPlan("X", divider, Bounds(primary.left, primary.top, right, primary.bottom))
+        }
+        return null
+    }
+
+    /**
+     * `am stack list` 재조회 결과로 실제 primary 비율(%)을 계산해 목표와 ±tolerance% 이내인지 확인한다.
+     */
+    fun verifyRatio(
+        primary: Bounds?,
+        secondary: Bounds?,
+        expectedPercent: Int,
+        tolerance: Int = 3
+    ): RatioCheck {
+        val expected = expectedPercent.coerceIn(10, 90)
+        if (primary == null || secondary == null) {
+            return RatioCheck(false, expected, -1, null, "split bounds not found")
+        }
+        if (primary.left == secondary.left && primary.right == secondary.right && primary.bottom <= secondary.top) {
+            val divider = secondary.top - primary.bottom
+            val total = (secondary.bottom - primary.top) - divider
+            if (total <= 0) return RatioCheck(false, expected, -1, "Y", "invalid total=$total")
+            val actual = (primary.height * 100.0 / total).roundToInt()
+            val ok = abs(actual - expected) <= tolerance
+            return RatioCheck(
+                ok, expected, actual, "Y",
+                "verify expected=$expected actual=$actual axis=Y divider=$divider primary=$primary secondary=$secondary"
+            )
+        }
+        if (primary.top == secondary.top && primary.bottom == secondary.bottom && primary.right <= secondary.left) {
+            val divider = secondary.left - primary.right
+            val total = (secondary.right - primary.left) - divider
+            if (total <= 0) return RatioCheck(false, expected, -1, "X", "invalid total=$total")
+            val actual = (primary.width * 100.0 / total).roundToInt()
+            val ok = abs(actual - expected) <= tolerance
+            return RatioCheck(
+                ok, expected, actual, "X",
+                "verify expected=$expected actual=$actual axis=X divider=$divider primary=$primary secondary=$secondary"
+            )
+        }
+        return RatioCheck(false, expected, -1, null, "verify unsupported primary=$primary secondary=$secondary")
     }
 }

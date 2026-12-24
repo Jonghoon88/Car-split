@@ -6,8 +6,27 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.3 (앱 열면 접근성 자동 복구 · 분할 순서 보정 · 실제 분할선 기준 비율 조정 · 진단 로그)**
-- 설치 파일: GitHub Releases `v1.4.3` → `CarSplit-v1.4.3-dark.apk`
+- 버전: **v1.4.4 (순수 ADB 분할 엔진 이식 · 고스트 트릭 · 비율 직접 제어)**
+- 설치 파일: GitHub Releases `v1.4.4` → `CarSplit-v1.4.4-dark.apk`
+
+## v1.4.4 변경 — BydAutoSplit 1.2.0 순수 ADB 분할 엔진 이식
+
+`BydAutoSplit 1.2.0` 정적 분석 결과의 핵심 ADB 분할 엔진을 이식해, **ADB 인증이 된 기기에서는 `▶ 실행`이 접근성 권한 없이 바로 동작**하도록 바꾼 버전입니다. UI 디자인·색상·앱 이름 `CarSplit`·아이콘·ReVanced 정렬·진단 로그·기존 debug 서명은 그대로이며 저장된 조합·ADB RSA 키도 보존됩니다.
+
+1. **순수 ADB 분할 엔진이 `▶ 실행` 주 경로 (`MainActivity`, `AdbConnector`, `SplitCommands`)**
+   - `AdbConnector.hasStoredKey() || PresetStore.isAdbVerified()` 이면 접근성 권한 복구를 기다리거나 `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN`을 먼저 시도하지 않고 **바로 ADB 분할 엔진으로 실행**합니다. 접근성 서비스는 ADB 미인증 기기용 폴백으로만 유지됩니다.
+   - `dumpsys activity activities` grep 결과로 대상 앱 task 의 `(taskId, windowingMode)` 를 확인하며 250ms × 12회 폴링합니다.
+   - 왼쪽/위(primary, mode 3): task 가 없으면 `am start --user 0 --windowingMode 3 -n '<component>'`(`-f` 없음) + 폴링(실패 시 1회 재시도). 이미 전체화면 등으로 떠 있으면 **고스트 트릭** — `SplitGhostActivity` 를 `--windowingMode 3` 으로 띄워 분할 스택을 만든 뒤 `am stack move-task <taskId> <ghostStackId> true` + 폴링. 이미 mode == 3이면 즉시 통과.
+   - 오른쪽/아래(secondary, mode 4): `am start --user 0 --windowingMode 4 -n '<component>'` + 폴링 → 실패 시 mode=4 스택으로 `am stack move-task` + 폴링 → 그래도 실패 시 1회 재시도.
+2. **비율 직접 제어 (`SplitCommands`, `AdbConnector`)**
+   - `am stack list` 에서 `Stack id=... bounds=[l,t][r,b]` 와 `mWindowingMode=split-screen-primary|secondary` 를 짝지어 읽어 좌우(X)/상하(Y) 방향을 자동 판별하고 목표 primary 사각형을 계산합니다(분할선 폭·높이 제외).
+   - `am stack resize-docked-stack <l> <t> <r> <b> <l> <t> <r> <b>` 를 실행하고, 다시 `am stack list` 로 실제 비율이 목표 ±3% 이내인지 검증(실패 시 1회 재계산·재시도)합니다. `resize-docked-stack` 실패·파싱 실패·검증 실패 시 기존 `input swipe` 폴백을 실행합니다.
+   - 진단 로그(`SplitDiagnostics`, 경로 `adb-shell`)에 단계별 명령 결과·스택 `bounds`·목표/검증 비율을 남기고, 실패 시 `am stack list` 원문 일부를 함께 저장합니다.
+3. **`SplitGhostActivity` + `AndroidManifest.xml` 선언**: `exported=true`, `excludeFromRecents=true`, `launchMode=singleInstance`, `@android:style/Theme.Translucent.NoTitleBar`, `resizeableActivity=true`. `onResume()` 후 4500ms 뒤 스스로 `finish()`.
+4. **ADB 단일 연결 캐시 + 빠른 타임아웃 (`AdbConnector`)**
+   - `Dadb` 연결을 정적 캐시(락 + 단일 스레드 executor `carsplit-adb`)로 재사용하고, 연결 시도는 별도 스레드 `join(2500)`(2.5초 제한) + `echo ok` 프로브로 확인합니다. 연결 계열 오류 시 close 후 1회 자동 재시도합니다.
+   - `isPortOpen()` 400ms TCP 프로브로 `authPending`(허용 팝업 대기) 여부를 빠르게 판별합니다.
+5. **단위 테스트 추가**: `SplitAdbEngineTest` 18개 — 새 `am start --user 0 --windowingMode` 명령 형식, `TaskState` 파싱(분할 primary/secondary·전체화면·숫자 모드·유사 패키지명·ActivityRecord 매칭), 고스트 스택/모드 스택 id, `am stack list` bounds 파싱, `resize-docked-stack` 목표 Rect 계산·명령, ±3% `verifyRatio` 등(총 35개).
 
 ## v1.4.3 변경 — 앱 열자마자 접근성 자동 복구 · 분할 순서/비율 보정 · 진단 로그
 
@@ -135,8 +154,8 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.3`)에서 `CarSplit-v1.4.3-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.4.2와 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.4`)에서 `CarSplit-v1.4.4-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.3과 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
 2. 앱 실행 → **`ADB 연결 및 인증`** 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.
