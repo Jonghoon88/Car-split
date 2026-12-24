@@ -6,8 +6,26 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.2 (접근성 자동 복구 · ADB 셸 2분할 · ReVanced 우선)**
-- 설치 파일: GitHub Releases `v1.4.2` → `CarSplit-v1.4.2-dark.apk`
+- 버전: **v1.4.3 (앱 열면 접근성 자동 복구 · 분할 순서 보정 · 실제 분할선 기준 비율 조정 · 진단 로그)**
+- 설치 파일: GitHub Releases `v1.4.3` → `CarSplit-v1.4.3-dark.apk`
+
+## v1.4.3 변경 — 앱 열자마자 접근성 자동 복구 · 분할 순서/비율 보정 · 진단 로그
+
+BYD 씰(DiLink, Android 10) 실차 제보(2026-12-24)를 바탕으로 보강한 버전입니다. UI 디자인·색상·앱 이름 `CarSplit`·아이콘은 그대로이며 저장된 조합·ADB RSA 키도 보존됩니다.
+
+1. **앱을 열면 접근성을 자동 복구 (`MainActivity.onResume`)**
+   - `ADB 인증됨` 배지(또는 저장된 ADB 키)가 있는데 접근성 서비스가 꺼져 있으면, 버튼을 누르지 않아도 백그라운드에서 `AdbConnector.ensureEnabledQuietly()`를 자동 호출합니다.
+   - 중복 실행 방지 플래그와 **15초 쿨다운**을 두고, 성공하면 `접근성 권한 켜짐` 상태로 복구되며 `접근성 권한을 자동으로 다시 켰습니다.` 토스트를 보여 줍니다.
+2. **왼쪽/오른쪽 앱이 뒤바뀌거나 앱 선택창이 남는 문제 보완**
+   - `SplitScreenService.launchApp()`: 오른쪽 앱은 `FLAG_ACTIVITY_CLEAR_TOP`을 빼고 `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_LAUNCH_ADJACENT` + `ActivityOptions.makeBasic()`으로 보조 창에 띄웁니다.
+   - `AdbConnector.executeSplitViaAdb()`: 실제 `wm size`·`dumpsys activity stacks`를 읽어 왼쪽 앱을 `--windowingMode 3` → 충분히 대기 → 오른쪽 앱을 `--windowingMode 4`로 실행한 뒤, 왼쪽 앱이 primary 스택에서 밀려났으면 다시 primary로 올리고, 오른쪽 앱이 secondary에 없으면(앱 선택창이 남으면) 다시 secondary로 실행하는 보정 단계를 넣었습니다.
+3. **실제 분할선 위치에서 비율 맞추기 (`SplitCommands`)**
+   - `parseDividerCenter()`가 `dumpsys window windows`의 `DockedStackDivider` 창(`mFrame`, 또는 `mDividerRect`)에서 실제 분할선 중심 좌표를 읽습니다. `parseWmSize()`는 `wm size` 결과(Override 우선)를 읽습니다.
+   - 좌표를 읽으면 그 위치에서 목표 비율(`w * ratio / 100`)까지 `input swipe`/`dispatchGesture`를 쏘고, 못 읽으면 화면 중앙(50%)에서 출발합니다. 비율이 이미 목표 위치(±4px)면 스와이프를 생략하며, 기존처럼 50% 근처(±2%)일 때 건너뛰는 동작도 유지합니다.
+4. **마지막 실행 진단 로그**
+   - 마지막 실행의 실제 경로(`accessibility-service` / `adb-shell` / `intent-fallback`), 해상도(`wm size`), `am start` 결과, 감지된 분할선 좌표와 스와이프 후 좌표를 `SharedPreferences`(`last_split_diag`)에 저장합니다.
+   - `타이밍 설정` 다이얼로그 맨 아래 `마지막 실행 진단 · 탭하여 복사` 칸에서 앞부분을 짧게 보고, 탭하면 전체 로그를 클립보드로 복사합니다.
+5. **단위 테스트 추가**: `wm size` 파싱, `DockedStackDivider`/`mDividerRect` 분할선 파싱(숨김·방향 불일치 포함), 실제 분할선 출발 스와이프, 목표 좌표 클램프, `dumpsys activity stacks` 스택별 패키지 파싱, 밀려난 왼쪽·앱 선택창 보정 판단 등 8개 추가(총 17개).
 
 ## v1.4.2 변경 — 접근성 자동 복구 · ADB 셸 2분할 · ReVanced 우선
 
@@ -117,8 +135,8 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.2`)에서 `CarSplit-v1.4.2-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.4.1과 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.3`)에서 `CarSplit-v1.4.3-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.2와 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
 2. 앱 실행 → **`ADB 연결 및 인증`** 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.

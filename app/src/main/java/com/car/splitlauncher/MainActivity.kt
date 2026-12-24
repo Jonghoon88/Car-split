@@ -48,6 +48,9 @@ class MainActivity : AppCompatActivity() {
 
         /** 서비스 바인딩 확인 폴링 간격 */
         private const val SPLIT_POLL_INTERVAL_MS = 80L
+
+        /** 앱을 다시 열었을 때 자동 접근성 복구의 최소 간격 (v1.4.3) */
+        private const val AUTO_RECOVER_COOLDOWN_MS = 15_000L
     }
 
     private lateinit var presetContainer: LinearLayout
@@ -66,6 +69,14 @@ class MainActivity : AppCompatActivity() {
     /** `▶ 실행`의 ADB 복구·2분할 작업이 진행 중인지 (중복 실행 방지) */
     @Volatile
     private var runInProgress = false
+
+    /** onResume 자동 접근성 복구가 진행 중인지 (중복 실행 방지, v1.4.3) */
+    @Volatile
+    private var autoRecoverInProgress = false
+
+    /** 마지막 자동 복구 시각 (elapsedRealtime, 쿨다운용, v1.4.3) */
+    @Volatile
+    private var lastAutoRecoverAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,6 +106,39 @@ class MainActivity : AppCompatActivity() {
         // ADB 인증 대기 중에는(차량 허용 팝업을 기다리는 동안) 안내 문구를 덮어쓰지 않는다
         if (!adbConnecting) refreshAccessibilityCard()
         renderPresets()
+        maybeAutoRecoverAccessibility()
+    }
+
+    /**
+     * v1.4.3: 앱을 다시 열었을 때 ADB 인증 기록(또는 저장된 키)이 있는데
+     * 접근성 서비스가 꺼져 있으면 버튼을 누르지 않아도 조용히 다시 켠다.
+     * 중복 방지 플래그와 15초 쿨다운을 둔다.
+     */
+    private fun maybeAutoRecoverAccessibility() {
+        if (adbConnecting || autoRecoverInProgress) return
+        if (!(AdbConnector.hasStoredKey(this) || PresetStore.isAdbVerified(this))) return
+        // 서비스가 실제로 살아 있거나 방금 ADB 로 켠 직후면 건드리지 않는다
+        if (SplitScreenService.instance != null || AdbConnector.isRecentlyEnabled()) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastAutoRecoverAt != 0L && now - lastAutoRecoverAt < AUTO_RECOVER_COOLDOWN_MS) return
+        lastAutoRecoverAt = now
+        autoRecoverInProgress = true
+        val endpoint = PresetStore.loadAdbEndpoint(this)
+
+        Thread({
+            val quiet = AdbConnector.ensureEnabledQuietly(applicationContext, endpoint.host, endpoint.port)
+            if (quiet is AdbConnector.QuietResult.Enabled) {
+                waitForServiceInstance(SERVICE_BIND_WAIT_MS)
+            }
+            runOnUiThread {
+                autoRecoverInProgress = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!adbConnecting) refreshAccessibilityCard()
+                if (quiet is AdbConnector.QuietResult.Enabled && !adbConnecting) {
+                    Toast.makeText(this, "접근성 권한을 자동으로 다시 켰습니다.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, "carsplit-auto-recover").start()
     }
 
     /**
@@ -504,7 +548,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchFallbackWithoutAccessibility(preset: Preset) {
-        if (FallbackSplitLauncher.launch(this, preset)) {
+        val ok = FallbackSplitLauncher.launch(this, preset)
+        val sizeNow = try {
+            val p = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+            wm.defaultDisplay.getRealSize(p)
+            "${p.x}x${p.y}"
+        } catch (_: Exception) {
+            "?"
+        }
+        SplitDiagnostics.save(
+            this,
+            "intent-fallback",
+            listOf(
+                "해상도: $sizeNow",
+                "left=${preset.leftPackage} right=${preset.rightPackage} ratio=${preset.firstRatio}% vertical=${preset.vertical}",
+                "결과: " + if (ok) "다중창 인텐트 실행 요청됨" else "실패"
+            )
+        )
+        if (ok) {
             Toast.makeText(this, "접근성 없이 2분할 실행을 시도했습니다.", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(this, "앱을 실행할 수 없습니다. 설치 상태를 확인해 주세요.", Toast.LENGTH_LONG).show()
@@ -532,12 +595,17 @@ class MainActivity : AppCompatActivity() {
         val etDragWait = view.findViewById<EditText>(R.id.etDelayDrag)
         val etDragDuration = view.findViewById<EditText>(R.id.etDragDuration)
         val swAutoDrag = view.findViewById<MaterialSwitch>(R.id.swAutoDrag)
+        val tvDiagLog = view.findViewById<TextView>(R.id.tvDiagLog)
 
         etSplit.setText(current.delaySplitMs.toString())
         etSecond.setText(current.delaySecondAppMs.toString())
         etDragWait.setText(current.delayDragMs.toString())
         etDragDuration.setText(current.dragDurationMs.toString())
         swAutoDrag.isChecked = current.autoDragRatio
+
+        val diagPreview = SplitDiagnostics.preview(this, 4)
+        tvDiagLog.text = if (diagPreview.isBlank()) "마지막 실행 진단 로그가 없습니다." else diagPreview
+        tvDiagLog.setOnClickListener { copyDiagnosticLog() }
 
         val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
             .setView(view)
@@ -577,5 +645,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+    }
+
+    /** 타이밍 설정 다이얼로그의 진단 로그를 탭했을 때 전체 로그를 클립보드로 복사한다 (v1.4.3) */
+    private fun copyDiagnosticLog() {
+        val text = SplitDiagnostics.load(this)
+        if (text.isBlank()) {
+            Toast.makeText(this, "저장된 진단 로그가 없습니다.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("CarSplit 진단 로그", text))
+            Toast.makeText(this, "진단 로그를 복사했습니다.", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "진단 로그를 복사하지 못했습니다.", Toast.LENGTH_SHORT).show()
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.car.splitlauncher
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -62,6 +63,13 @@ class SplitScreenService : AccessibilityService() {
         val rightPackage = preset.rightPackage
         val ratio = preset.firstRatio
         val vertical = preset.vertical
+        val diag = mutableListOf<String>()
+        val screenNow = realScreenSize()
+        diag.add("해상도: ${screenNow.x}x${screenNow.y}")
+        diag.add("left=$leftPackage right=$rightPackage ratio=$ratio% vertical=$vertical")
+        fun flushDiag() {
+            SplitDiagnostics.save(applicationContext, "accessibility-service", diag)
+        }
         Log.i(
             TAG,
             "startSplit: left=$leftPackage right=$rightPackage ratio=$ratio% vertical=$vertical " +
@@ -69,8 +77,11 @@ class SplitScreenService : AccessibilityService() {
                 "autoDrag=${timing.autoDragRatio} delayDrag=${timing.delayDragMs} dragDuration=${timing.dragDurationMs}"
         )
 
-        // 1) 첫 번째 앱 실행
-        if (!launchApp(leftPackage, 0)) {
+        // 1) 첫 번째 앱 실행 (왼쪽/위 — NEW_TASK | CLEAR_TOP)
+        val leftLaunched = launchApp(leftPackage, Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        diag.add("am start 좌: $leftPackage " + if (leftLaunched) "✓" else "✗")
+        flushDiag()
+        if (!leftLaunched) {
             toast("첫 번째 앱을 실행할 수 없습니다: $leftPackage")
             return
         }
@@ -79,13 +90,21 @@ class SplitScreenService : AccessibilityService() {
         handler.postDelayed({
             val toggled = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
             Log.i(TAG, "startSplit: TOGGLE_SPLIT_SCREEN toggled=$toggled")
+            diag.add("TOGGLE_SPLIT_SCREEN toggled=$toggled")
+            flushDiag()
             if (!toggled) {
                 toast("분할화면 전환을 요청하지 못했습니다.")
             }
 
-            // 3) 두 번째 앱 실행 (인접 창)
+            // 3) 두 번째 앱 실행 (보조 창 — v1.4.3: CLEAR_TOP 제거 + NEW_TASK | LAUNCH_ADJACENT + ActivityOptions)
             handler.postDelayed({
-                if (!launchApp(rightPackage, Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)) {
+                val rightLaunched = launchApp(
+                    rightPackage,
+                    Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT,
+                    withBasicOptions = true
+                )
+                diag.add("am start 우: $rightPackage " + if (rightLaunched) "✓" else "✗")
+                if (!rightLaunched) {
                     Log.w(TAG, "startSplit: 두 번째 앱 실행 실패 $rightPackage")
                     toast("두 번째 앱을 실행할 수 없습니다: $rightPackage")
                 }
@@ -93,21 +112,39 @@ class SplitScreenService : AccessibilityService() {
                 // 4) 분할 비율 자동 드래그
                 if (timing.autoDragRatio && abs(ratio - 50) >= 2) {
                     handler.postDelayed({
+                        diag.add("분할선 드래그: ratio=$ratio% vertical=$vertical (화면 중앙 50% 출발)")
                         dragSplitter(ratio, vertical, timing.dragDurationMs)
+                        flushDiag()
                     }, timing.delayDragMs.toLong())
+                } else {
+                    flushDiag()
                 }
             }, timing.delaySecondAppMs.toLong())
         }, timing.delaySplitMs.toLong())
     }
 
-    private fun launchApp(packageName: String, extraFlags: Int): Boolean {
+    /**
+     * extraFlags 에 더해 항상 FLAG_ACTIVITY_NEW_TASK 만 붙인다.
+     * v1.4.3: 오른쪽 앱은 FLAG_ACTIVITY_CLEAR_TOP 을 붙이지 않고
+     * (NEW_TASK | LAUNCH_ADJACENT) + ActivityOptions.makeBasic() 으로 보조 창에 띄운다.
+     */
+    private fun launchApp(packageName: String, extraFlags: Int, withBasicOptions: Boolean = false): Boolean {
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or extraFlags)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or extraFlags)
         return try {
-            startActivity(launch)
+            if (withBasicOptions) {
+                startActivity(launch, ActivityOptions.makeBasic().toBundle())
+            } else {
+                startActivity(launch)
+            }
             true
         } catch (_: Exception) {
-            false
+            try {
+                startActivity(launch)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
