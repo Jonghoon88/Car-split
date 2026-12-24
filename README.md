@@ -6,8 +6,31 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.6 (UI 레이아웃 개편 — 콤팩트 상태 바 · 3열×2줄 그리드)**
-- 설치 파일: GitHub Releases `v1.4.6` → `CarSplit-v1.4.6-dark.apk`
+- 버전: **v1.4.7 (UI 레이아웃 개편 + GitHub Releases 앱 내 업데이트)**
+- 설치 파일: GitHub Releases `v1.4.7` → `CarSplit-v1.4.7-dark.apk`
+
+## v1.4.7 변경 — GitHub Releases 기반 앱 내 업데이트 (`업데이트 확인` → 다운로드 → SHA-256 검증 → 설치 화면)
+
+v1.4.6의 UI 개편(콤팩트 1줄 상태 바 · 3열×2줄 조합 그리드)을 그대로 담고, 이번에는 **차 안에서 앱이 직접 새 버전을 확인·다운로드·검증해 설치 화면까지 열어 주는 기능**을 추가했습니다. 다크 글래스 피클 UI·앱 이름 `CarSplit`·아이콘·순수 ADB 분할 엔진·바로가기·360 카메라 복귀·기존 debug 서명은 그대로이며 저장된 조합·ADB RSA 키도 보존됩니다.
+
+1. **권한·FileProvider** (`AndroidManifest.xml`, `res/xml/file_paths.xml`)
+   - `REQUEST_INSTALL_PACKAGES` 권한 추가(기존 `INTERNET` 유지).
+   - `androidx.core.content.FileProvider`를 authority `com.car.splitlauncher.fileprovider`로 등록하고, `files-path`/`cache-path`의 `updates/`를 공유합니다.
+2. **업데이트 관리자 (`AppUpdater.kt`)**
+   - `https://api.github.com/repos/Jonghoon88/Car-split/releases/latest`를 `Accept: application/vnd.github+json`으로 조회합니다.
+   - **선택적 GitHub 토큰**: `타이밍 설정`의 토큰 입력란에 넣은 Fine-grained PAT(`Contents: Read`)를 SharedPreferences(`github_update_token`)에 저장하고 `Authorization: Bearer <token>`로 붙입니다.
+     - 저장소가 **PUBLIC**이면 토큰 없이 `browser_download_url`로 조회·다운로드됩니다.
+     - 저장소가 **PRIVATE**이고 토큰이 없으면(API 404) "저장소가 비공개이거나 토큰이 필요합니다. 설정에서 토큰을 입력하거나 저장소를 공개로 전환해 주세요."를 표시하고, 토큰이 틀리면(401/403) 토큰·권한 안내를 표시합니다.
+     - 토큰이 있으면 PRIVATE 에셋 API 엔드포인트(`asset.url`)에 `Accept: application/octet-stream`으로 요청해 리다이렉트까지 따라가 다운로드합니다.
+   - `tag_name`(`v1.4.7` 등)을 숫자 버전으로 파싱해 `BuildConfig.VERSION_NAME`과 비교(`1.4.10 > 1.4.9` 숫자 비교)하고, 더 높을 때만 업데이트 가능 상태로 표시합니다.
+   - `.apk` 에셋(이름에 `CarSplit` 포함 우선)을 `filesDir/updates/`로 **스트리밍 다운로드**하고 진행률(%, KB)을 표시합니다.
+   - 릴리스 본문의 `SHA-256: <64자리 hex>`를 정규식으로 추출해 다운로드 파일의 SHA-256과 대조합니다. **불일치·해시 없음은 설치를 차단**하고 오류를 표시하며 받은 파일을 삭제합니다.
+   - 검증 통과 후 `FileProvider.getUriForFile(...)` + `Intent.ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK`로 시스템 설치 화면을 엽니다. `canRequestPackageInstalls()`가 false이면 「알 수 없는 앱 설치 허용」 설정 화면(`ACTION_MANAGE_UNKNOWN_APP_SOURCES`)을 열고 안내합니다.
+3. **`타이밍 설정` 팝업에 업데이트 영역 추가** (`dialog_timing.xml`)
+   - 팝업 내용을 `ScrollView`로 감싸고 맨 위에 **앱 업데이트 카드**를 넣었습니다: 현재 버전(`현재 v1.4.7`), GitHub 토큰 입력란(선택), `업데이트 확인` 버튼, 상태 문구, 진행 막대, 새 버전 발견 시 `업데이트 다운로드 및 설치 (v1.4.7)` 버튼.
+4. **릴리스 본문 규칙**: 이 릴리스부터 Release body에 `SHA-256: <APK 64자리 hex>`를 명시합니다.
+5. **단위 테스트 추가** — `V147UpdaterTest` 7개: 버전 파싱·비교(`v1.4.6` vs `v1.4.7`, `1.4.10` vs `1.4.9`), SHA-256 추출 정규식(마크다운·대소문자·인증서 지문 오인 방지), SHA-256 알려진 벡터, 해시 대조 결과, APK 에셋/URL 선택, HTTP 오류 안내 문구 (총 59개).
+6. **버전**: `versionCode 12`, `versionName "1.4.7"` (`buildFeatures.buildConfig = true`).
 
 ## v1.4.6 변경 — UI 레이아웃 개편: 콤팩트 상태 바 · 3열 × 2줄 그리드
 
@@ -180,6 +203,7 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
    - `+ 새 조합 추가` 버튼
    - 기본 샘플: `네이버지도 + 유튜브뮤직` (6:4, 좌우)
    - 타이밍 설정: 분할화면 진입 대기(900ms), 두 번째 앱 실행 대기(1000ms), 비율 드래그 대기(900ms), 드래그 시간(350ms), 비율 자동 드래그 ON/OFF, `360 카메라 후 분할 자동 복귀` ON/OFF(기본 ON)
+   - 앱 업데이트(타이밍 설정 맨 위): 현재 버전 표시, GitHub 토큰 입력란(선택), `업데이트 확인`, 진행 막대, `업데이트 다운로드 및 설치` → SHA-256 검증 후 설치 화면
 2. **프리셋 편집 (PresetEditorActivity)**
    - 이름 입력(비워 두면 `앱1 + 앱2` 자동 생성)
    - 왼쪽/상단·오른쪽/하단 앱 선택 → 설치 앱 검색 피커(아이콘·이름·패키지명)
@@ -197,8 +221,9 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.6`)에서 `CarSplit-v1.4.6-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.4.5와 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.7`)에서 `CarSplit-v1.4.7-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.6과 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
+   - 이후 업데이트부터는 `타이밍 설정` → **앱 업데이트**에서 `업데이트 확인` → `업데이트 다운로드 및 설치`로 진행합니다(비공개 저장소이므로 이 화면의 GitHub 토큰 입력란에 `Contents: Read` Fine-grained PAT를 넣거나 저장소를 공개로 전환).
 2. 앱 실행 → 상태 바 오른쪽 **`ADB 인증`**(또는 `ADB 재연결`) 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.

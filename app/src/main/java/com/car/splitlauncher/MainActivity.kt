@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -623,6 +624,170 @@ class MainActivity : AppCompatActivity() {
         swAutoDrag.isChecked = current.autoDragRatio
         swCameraRestore.isChecked = PresetStore.isCameraRestoreEnabled(this)
 
+        // -----------------------------------------------------------------
+        // v1.4.7 — GitHub Releases 기반 앱 내 업데이트
+        //   확인 → 새 버전 안내 → 다운로드(진행률) → SHA-256 대조 → 설치 화면 열기
+        // -----------------------------------------------------------------
+        val tvCurrentVersion = view.findViewById<TextView>(R.id.tvCurrentVersion)
+        val etGithubToken = view.findViewById<EditText>(R.id.etGithubToken)
+        val btnCheckUpdate = view.findViewById<TextView>(R.id.btnCheckUpdate)
+        val tvUpdateStatus = view.findViewById<TextView>(R.id.tvUpdateStatus)
+        val progressUpdate = view.findViewById<ProgressBar>(R.id.progressUpdate)
+        val btnDownloadInstall = view.findViewById<TextView>(R.id.btnDownloadInstall)
+
+        val statusSecondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val statusOk = ContextCompat.getColor(this, R.color.accent_green)
+        val statusWarning = ContextCompat.getColor(this, R.color.warning)
+        val statusDanger = ContextCompat.getColor(this, R.color.danger)
+
+        tvCurrentVersion.text = "현재 v${BuildConfig.VERSION_NAME}"
+        etGithubToken.setText(PresetStore.loadGithubToken(this))
+
+        var latestRelease: AppUpdater.ReleaseInfo? = null
+        var updateBusy = false
+
+        fun setUpdateStatus(text: String, color: Int) {
+            tvUpdateStatus.text = text
+            tvUpdateStatus.setTextColor(color)
+        }
+
+        fun resetUpdateBusyUi() {
+            updateBusy = false
+            btnCheckUpdate.alpha = 1f
+            btnDownloadInstall.alpha = 1f
+        }
+
+        btnCheckUpdate.setOnClickListener {
+            if (updateBusy) return@setOnClickListener
+            val token = etGithubToken.text.toString().trim()
+            PresetStore.saveGithubToken(this, token)
+            updateBusy = true
+            latestRelease = null
+            btnCheckUpdate.alpha = 0.55f
+            btnDownloadInstall.visibility = View.GONE
+            progressUpdate.visibility = View.GONE
+            setUpdateStatus("최신 버전 확인 중…", statusSecondary)
+            Thread({
+                try {
+                    val release = AppUpdater.fetchLatestRelease(token.ifBlank { null })
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        resetUpdateBusyUi()
+                        if (AppUpdater.isNewer(release.tagName, BuildConfig.VERSION_NAME)) {
+                            latestRelease = release
+                            setUpdateStatus(
+                                "새 버전 ${release.tagName} 을(를) 사용할 수 있습니다. (현재 v${BuildConfig.VERSION_NAME})\n${release.asset.name}",
+                                statusOk
+                            )
+                            btnDownloadInstall.text = "업데이트 다운로드 및 설치 (${release.tagName})"
+                            btnDownloadInstall.visibility = View.VISIBLE
+                        } else {
+                            setUpdateStatus("최신 버전(v${BuildConfig.VERSION_NAME})을 사용 중입니다.", statusOk)
+                        }
+                    }
+                } catch (e: AppUpdater.UpdaterException) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        resetUpdateBusyUi()
+                        setUpdateStatus(e.userMessage, statusWarning)
+                    }
+                }
+            }, "carsplit-update-check").start()
+        }
+
+        btnDownloadInstall.setOnClickListener {
+            val release = latestRelease ?: return@setOnClickListener
+            if (updateBusy) return@setOnClickListener
+            val token = etGithubToken.text.toString().trim()
+            PresetStore.saveGithubToken(this, token)
+            updateBusy = true
+            btnDownloadInstall.alpha = 0.55f
+            btnCheckUpdate.alpha = 0.55f
+            progressUpdate.visibility = View.VISIBLE
+            progressUpdate.progress = 0
+            setUpdateStatus("다운로드 준비 중…", statusSecondary)
+            val appContext = applicationContext
+            Thread({
+                try {
+                    var lastPercent = -1
+                    val file = AppUpdater.downloadApk(appContext, release, token.ifBlank { null }) { done, total ->
+                        val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+                        if (percent != lastPercent) {
+                            lastPercent = percent
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                progressUpdate.progress = percent.coerceAtLeast(0)
+                                setUpdateStatus(
+                                    if (percent >= 0) "다운로드 중… ${percent}%  (${done / 1024}KB / ${total / 1024}KB)"
+                                    else "다운로드 중… ${done / 1024}KB",
+                                    statusSecondary
+                                )
+                            }
+                        }
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressUpdate.progress = 100
+                            setUpdateStatus("SHA-256 검증 중…", statusSecondary)
+                        }
+                    }
+                    val actual = AppUpdater.Sha256.ofFile(file)
+                    when (val verify = AppUpdater.verify(release.sha256, actual)) {
+                        is AppUpdater.VerifyResult.Verified -> {
+                            val install = AppUpdater.installApk(appContext, file)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                resetUpdateBusyUi()
+                                when (install) {
+                                    is AppUpdater.InstallResult.InstallerOpened ->
+                                        setUpdateStatus("SHA-256 검증 완료 · 설치 화면에서 『설치』를 눌러 주세요.", statusOk)
+                                    is AppUpdater.InstallResult.NeedUnknownSourcesPermission ->
+                                        setUpdateStatus("『알 수 없는 앱 설치 허용』을 켠 뒤 다시 시도해 주세요. 설정 화면을 열었습니다.", statusWarning)
+                                    is AppUpdater.InstallResult.Failed ->
+                                        setUpdateStatus("설치 화면을 열지 못했습니다: ${install.reason}", statusDanger)
+                                }
+                            }
+                        }
+                        is AppUpdater.VerifyResult.Mismatch -> {
+                            file.delete()
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                resetUpdateBusyUi()
+                                progressUpdate.visibility = View.GONE
+                                setUpdateStatus(
+                                    "${AppUpdater.HASH_MISMATCH_MESSAGE}\n(릴리스 ${verify.expected}\n 파일 ${verify.actual})",
+                                    statusDanger
+                                )
+                            }
+                        }
+                        AppUpdater.VerifyResult.MissingHash -> {
+                            file.delete()
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                resetUpdateBusyUi()
+                                progressUpdate.visibility = View.GONE
+                                setUpdateStatus(AppUpdater.MISSING_HASH_MESSAGE, statusDanger)
+                            }
+                        }
+                    }
+                } catch (e: AppUpdater.UpdaterException) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        resetUpdateBusyUi()
+                        progressUpdate.visibility = View.GONE
+                        setUpdateStatus(e.userMessage, statusWarning)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        resetUpdateBusyUi()
+                        progressUpdate.visibility = View.GONE
+                        setUpdateStatus("업데이트 처리 중 오류가 발생했습니다: ${e.message}", statusDanger)
+                    }
+                }
+            }, "carsplit-update-download").start()
+        }
+
         val diagPreview = SplitDiagnostics.preview(this, 4)
         tvDiagLog.text = if (diagPreview.isBlank()) "마지막 실행 진단 로그가 없습니다." else diagPreview
         tvDiagLog.setOnClickListener { copyDiagnosticLog() }
@@ -652,6 +817,8 @@ class MainActivity : AppCompatActivity() {
                     autoDragRatio = swAutoDrag.isChecked
                 )
                 PresetStore.saveTiming(this, settings)
+                // v1.4.7 — 업데이트용 GitHub 토큰도 함께 저장
+                PresetStore.saveGithubToken(this, etGithubToken.text.toString().trim())
                 // v1.4.5 — 360 카메라 후 분할 자동 복귀 스위치 (끄면 감시 서비스 즉시 중지)
                 val cameraRestore = swCameraRestore.isChecked
                 PresetStore.setCameraRestoreEnabled(this, cameraRestore)

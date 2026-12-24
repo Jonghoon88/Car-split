@@ -1,213 +1,332 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@android:color/transparent"
-    android:orientation="vertical"
-    android:paddingStart="22dp"
-    android:paddingTop="24dp"
-    android:paddingEnd="22dp"
-    android:paddingBottom="14dp">
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="타이밍 설정"
-        android:textColor="@color/text_primary"
-        android:textSize="21sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="기기·앱 반응 속도에 따라 대기 시간을 조절하세요."
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
+    android:overScrollMode="never">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:background="@android:color/transparent"
+        android:orientation="vertical"
+        android:paddingStart="22dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="14dp">
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="분할화면 진입 대기 (ms)"
+            android:text="타이밍 설정"
             android:textColor="@color/text_primary"
-            android:textSize="15sp" />
-
-        <EditText
-            android:id="@+id/etDelaySplit"
-            android:layout_width="108dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_input"
-            android:gravity="end|center_vertical"
-            android:inputType="number"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="16dp"
-            android:selectAllOnFocus="true"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+            android:textSize="21sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="두 번째 앱 실행 대기 (ms)"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp" />
+            android:layout_marginTop="4dp"
+            android:text="기기·앱 반응 속도에 따라 대기 시간을 조절하세요."
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
-        <EditText
-            android:id="@+id/etDelaySecond"
-            android:layout_width="108dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_input"
-            android:gravity="end|center_vertical"
-            android:inputType="number"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="16dp"
-            android:selectAllOnFocus="true"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp" />
-    </LinearLayout>
+        <!-- v1.4.7: GitHub Releases 기반 앱 내 업데이트 (확인 → 다운로드 → SHA-256 검증 → 설치 화면) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_glass_card_soft"
+            android:orientation="vertical"
+            android:padding="12dp">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="앱 업데이트"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCurrentVersion"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="현재 v1.4.7"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etGithubToken"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:hint="GitHub 토큰 (선택 · 비공개 저장소용)"
+                    android:inputType="textUri|textNoSuggestions"
+                    android:maxLines="1"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="10dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_caption"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnCheckUpdate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_glass_run_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:singleLine="true"
+                    android:text="업데이트 확인"
+                    android:textColor="@color/btn_primary_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvUpdateStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="2dp"
+                android:text="최신 버전을 확인할 수 있습니다."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/progressUpdate"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:progress="0"
+                android:progressBackgroundTint="@color/btn_secondary_bg"
+                android:progressTint="@color/btn_primary_bg"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnDownloadInstall"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_glass_run_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="업데이트 다운로드 및 설치"
+                android:textColor="@color/btn_primary_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="분할화면 진입 대기 (ms)"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <EditText
+                android:id="@+id/etDelaySplit"
+                android:layout_width="108dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_input"
+                android:gravity="end|center_vertical"
+                android:inputType="number"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="16dp"
+                android:selectAllOnFocus="true"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="두 번째 앱 실행 대기 (ms)"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <EditText
+                android:id="@+id/etDelaySecond"
+                android:layout_width="108dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_input"
+                android:gravity="end|center_vertical"
+                android:inputType="number"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="16dp"
+                android:selectAllOnFocus="true"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="비율 드래그 대기 (ms)"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <EditText
+                android:id="@+id/etDelayDrag"
+                android:layout_width="108dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_input"
+                android:gravity="end|center_vertical"
+                android:inputType="number"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="16dp"
+                android:selectAllOnFocus="true"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="드래그 동작 시간 (ms)"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <EditText
+                android:id="@+id/etDragDuration"
+                android:layout_width="108dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_input"
+                android:gravity="end|center_vertical"
+                android:inputType="number"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="16dp"
+                android:selectAllOnFocus="true"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swAutoDrag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="분할 비율 자동 드래그"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            app:thumbTint="@color/switch_thumb_tint"
+            app:trackTint="@color/switch_track_tint" />
+
+        <!-- v1.4.5: 360 카메라(후진·어라운드뷰) 종료 후 마지막 분할 자동 복귀 -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swCameraRestore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="360 카메라 후 분할 자동 복귀"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            app:thumbTint="@color/switch_thumb_tint"
+            app:trackTint="@color/switch_track_tint" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="비율 드래그 대기 (ms)"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp" />
-
-        <EditText
-            android:id="@+id/etDelayDrag"
-            android:layout_width="108dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_input"
-            android:gravity="end|center_vertical"
-            android:inputType="number"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="16dp"
-            android:selectAllOnFocus="true"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:text="360 카메라가 닫히면 마지막 분할과 비율을 자동으로 복원합니다."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="드래그 동작 시간 (ms)"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp" />
+            android:layout_marginTop="12dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/disclaimer"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-        <EditText
-            android:id="@+id/etDragDuration"
-            android:layout_width="108dp"
-            android:layout_height="48dp"
+        <!-- v1.4.3: 마지막 실행 진단 로그 (탭하여 전체 복사) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="마지막 실행 진단 · 탭하여 복사"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvDiagLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bg_input"
-            android:gravity="end|center_vertical"
-            android:inputType="number"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="16dp"
-            android:selectAllOnFocus="true"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp" />
+            android:clickable="true"
+            android:focusable="true"
+            android:lineSpacingExtra="2dp"
+            android:padding="12dp"
+            android:text="마지막 실행 진단 로그가 없습니다."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
     </LinearLayout>
-
-    <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/swAutoDrag"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
-        android:text="분할 비율 자동 드래그"
-        android:textColor="@color/text_primary"
-        android:textSize="16sp"
-        app:thumbTint="@color/switch_thumb_tint"
-        app:trackTint="@color/switch_track_tint" />
-
-    <!-- v1.4.5: 360 카메라(후진·어라운드뷰) 종료 후 마지막 분할 자동 복귀 -->
-    <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/swCameraRestore"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="360 카메라 후 분할 자동 복귀"
-        android:textColor="@color/text_primary"
-        android:textSize="16sp"
-        app:thumbTint="@color/switch_thumb_tint"
-        app:trackTint="@color/switch_track_tint" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:lineSpacingExtra="2dp"
-        android:text="360 카메라가 닫히면 마지막 분할과 비율을 자동으로 복원합니다."
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:lineSpacingExtra="3dp"
-        android:text="@string/disclaimer"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
-
-    <!-- v1.4.3: 마지막 실행 진단 로그 (탭하여 전체 복사) -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:text="마지막 실행 진단 · 탭하여 복사"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/tvDiagLog"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_input"
-        android:clickable="true"
-        android:focusable="true"
-        android:lineSpacingExtra="2dp"
-        android:padding="12dp"
-        android:text="마지막 실행 진단 로그가 없습니다."
-        android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
-</LinearLayout>
+</ScrollView>

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- v1.4.5 — 360 카메라 분할 복귀 감시 포그라운드 서비스 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- v1.4.7 — 앱 내 업데이트: 다운로드한 APK를 설치 화면으로 열기 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -78,6 +80,17 @@
             android:name=".CameraRestoreService"
             android:exported="false"
             android:stopWithTask="false" />
+
+        <!-- v1.4.7 — 업데이트로 내려받은 APK를 설치 화면에 안전하게 넘기기 위한 FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

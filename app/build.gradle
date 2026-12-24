@@ -11,8 +11,13 @@ android {
         applicationId "com.car.splitlauncher"
         minSdk 26
         targetSdk 29
-        versionCode 11
-        versionName "1.4.6"
+        versionCode 12
+        versionName "1.4.7"
+    }
+
+    buildFeatures {
+        // v1.4.7 — 앱 내 업데이트가 현재 버전(BuildConfig.VERSION_NAME)과 릴리스 태그를 비교한다
+        buildConfig true
     }
 
     buildTypes {

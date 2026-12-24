@@ -34,6 +34,9 @@ object PresetStore {
     private const val KEY_CAMERA_RESTORE_ARMED = "camera_restore_armed"
     private const val KEY_CAMERA_RESTORE_PRESET = "camera_restore_preset"
 
+    // v1.4.7 앱 내 업데이트용 선택적 GitHub 토큰 (Fine-grained PAT, Contents: Read)
+    private const val KEY_GITHUB_TOKEN = "github_update_token"
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -175,6 +178,18 @@ object PresetStore {
         } catch (_: Exception) {
             null
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.4.7 — 앱 내 업데이트
+    // ---------------------------------------------------------------------
+
+    /** 선택적 GitHub 토큰 (비공개 저장소용 Fine-grained PAT). 비어 있으면 토큰 없이 조회한다. */
+    fun loadGithubToken(context: Context): String =
+        prefs(context).getString(KEY_GITHUB_TOKEN, "")?.trim().orEmpty()
+
+    fun saveGithubToken(context: Context, token: String) {
+        prefs(context).edit().putString(KEY_GITHUB_TOKEN, token.trim()).apply()
     }
 
     fun loadTiming(context: Context): TimingSettings {
