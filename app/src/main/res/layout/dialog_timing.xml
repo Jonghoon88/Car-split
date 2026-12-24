@@ -157,6 +157,27 @@
         app:thumbTint="@color/switch_thumb_tint"
         app:trackTint="@color/switch_track_tint" />
 
+    <!-- v1.4.5: 360 카메라(후진·어라운드뷰) 종료 후 마지막 분할 자동 복귀 -->
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/swCameraRestore"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="360 카메라 후 분할 자동 복귀"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        app:thumbTint="@color/switch_thumb_tint"
+        app:trackTint="@color/switch_track_tint" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:lineSpacingExtra="2dp"
+        android:text="360 카메라가 닫히면 마지막 분할과 비율을 자동으로 복원합니다."
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

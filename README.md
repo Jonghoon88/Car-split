@@ -6,8 +6,27 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.4 (순수 ADB 분할 엔진 이식 · 고스트 트릭 · 비율 직접 제어)**
-- 설치 파일: GitHub Releases `v1.4.4` → `CarSplit-v1.4.4-dark.apk`
+- 버전: **v1.4.5 (바탕화면 바로가기 · 360 카메라 분할 자동 복귀)**
+- 설치 파일: GitHub Releases `v1.4.5` → `CarSplit-v1.4.5-dark.apk`
+
+## v1.4.5 변경 — 바탕화면 바로가기 · 360 카메라 분할 자동 복귀
+
+프리셋을 홈 화면(바탕화면)에 바로가기로 고정해 메인 화면 없이 바로 2분할을 실행할 수 있게 하고, 360 카메라(`com.byd.avc/`)가 닫힌 뒤 마지막 분할과 비율을 자동으로 복원하는 기능을 추가했습니다. UI 디자인·색상·앱 이름 `CarSplit`·아이콘·ReVanced 정렬·진단 로그·기존 debug 서명은 그대로이며 저장된 조합·ADB RSA 키도 보존됩니다.
+
+1. **홈 화면 바로가기 (`QuickSplitActivity` 신규 + 프리셋 카드 `바로가기` 버튼)**
+   - `AndroidManifest.xml`: `QuickSplitActivity` (`exported=true`, `excludeFromRecents=true`, `launchMode=singleTask`, `taskAffinity=com.car.splitlauncher.profile_run`, `@android:style/Theme.Translucent.NoTitleBar`, intent-filter `com.car.splitlauncher.RUN_PROFILE` + `DEFAULT`).
+   - `QuickSplitActivity`는 인텐트 extra `preset_id`(또는 data URI `carsplit://preset/<id>`)로 프리셋을 찾아 **메인 화면을 띄우지 않고** `v1.4.4` 순수 ADB 분할 엔진(`AdbConnector.executeSplitViaAdb`)으로 바로 실행하고 `finish()` 합니다. ADB 미인증이면 메인 화면 안내로 이동합니다.
+   - 프리셋 카드 하단에 기존 `편집`·`삭제`와 같은 톤의 작은 **`바로가기`** 버튼을 추가했습니다. 누르면 `ShortcutManager.requestPinShortcut()`으로 고정 요청을 보내고, 런처 확인 창이 뜨면 『추가』를 누르면 됩니다.
+   - 바로가기 아이콘은 왼쪽+오른쪽 앱 아이콘을 다크 라운드(`#0F1620`) 배경 위에 나란히 합성한 192×192 비트맵(가운데 네온 민트 구분선)이며, 아이콘이 없으면 CarSplit 아이콘으로 대체합니다(`ShortcutIconFactory`).
+   - 프리셋 삭제 시 BYD 런처 대응으로 `android.intent.action.CANCEL_PIN_SHORTCUT` 브로드캐스트를 `com.android.launcher3/com.android.launcher3.ShortcutReceiver`에 extra `package_name=<presetId>`로 보냅니다(try/catch).
+2. **360 카메라 분할 복귀 (`CameraRestoreService` 신규 + ON/OFF 스위치)**
+   - `AndroidManifest.xml`: `FOREGROUND_SERVICE` 권한 추가, `CameraRestoreService` (`exported=false`, `stopWithTask=false`).
+   - `타이밍 설정` 다이얼로그에 **`360 카메라 후 분할 자동 복귀`** 스위치를 추가했습니다(기본 **ON**, SharedPreferences `camera_restore_enabled`). 분할 실행 시 스위치가 ON이고 ADB가 인증돼 있으면 `startForegroundService`로 감시를 시작합니다(채널 `camera_restore`, 알림 id `360`, 이름 `360 카메라 분할 복귀`).
+   - `scheduleWithFixedDelay(1500ms)`마다 `dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|ResumedActivity'`로 최상단을 확인하고, `com.byd.avc/`가 앞에 오면 `splitWasActive=true`를 기록합니다.
+   - 카메라 종료(비카메라 2샘플 연속, 5초 쿨다운)가 감지되면 마지막 실행한 프리셋으로 순수 ADB 분할 엔진을 최대 3회 재실행(재시도 전 1600ms / 2600ms 대기)하고, 성공 후 비율을 verify → 실패 시 `am stack resize-docked-stack`으로 재적용합니다(800 / 1200 / 2500 / 5000ms 간격, 대기 중 카메라가 다시 열리면 중단).
+   - 스위치를 끄고 저장하면 감시 서비스가 즉시 중지(`stopSelf()`)됩니다.
+3. **단위 테스트 추가** — `V145FeaturesTest` 12개: 카메라 패키지(`com.byd.avc/`) 감지·최상단 패키지 추출, 복귀 상태 머신(2샘플 연속·5초 쿨다운·실패 후 재진입·비율 검증 중 카메라 재진입), `am stack list` 분할 활성 판정, 바로가기 intent/extras/data URI 파싱·라벨·삭제 브로드캐스트 요청 등(총 47개).
+4. **버전**: `versionCode 10`, `versionName "1.4.5"`.
 
 ## v1.4.4 변경 — BydAutoSplit 1.2.0 순수 ADB 분할 엔진 이식
 
@@ -133,10 +152,10 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 1. **프리셋 목록 (MainActivity)**
    - 접근성 권한 상태 카드(상태 점·안내·`권한 켜기`·`ADB 인증됨` 배지) 및 **`ADB 연결 및 인증`** 버튼
-   - 저장된 조합 카드: 앱 아이콘/이름, 조합 이름, 비율(예 `6:4`), 방향(좌우/상하), `실행`·`편집`·`삭제` 버튼
+   - 저장된 조합 카드: 앱 아이콘/이름, 조합 이름, 비율(예 `6:4`), 방향(좌우/상하), `실행`·`바로가기`·`편집`·`삭제` 버튼
    - `+ 새 조합 추가` 버튼
    - 기본 샘플: `네이버지도 + 유튜브뮤직` (6:4, 좌우)
-   - 타이밍 설정: 분할화면 진입 대기(900ms), 두 번째 앱 실행 대기(1000ms), 비율 드래그 대기(900ms), 드래그 시간(350ms), 비율 자동 드래그 ON/OFF
+   - 타이밍 설정: 분할화면 진입 대기(900ms), 두 번째 앱 실행 대기(1000ms), 비율 드래그 대기(900ms), 드래그 시간(350ms), 비율 자동 드래그 ON/OFF, `360 카메라 후 분할 자동 복귀` ON/OFF(기본 ON)
 2. **프리셋 편집 (PresetEditorActivity)**
    - 이름 입력(비워 두면 `앱1 + 앱2` 자동 생성)
    - 왼쪽/상단·오른쪽/하단 앱 선택 → 설치 앱 검색 피커(아이콘·이름·패키지명)
@@ -154,8 +173,8 @@ v1.2.0에서 `접근성 설정 화면을 열 수 없습니다.` 오류가 났습
 
 ## 설치 방법
 
-1. GitHub Releases(`v1.4.4`)에서 `CarSplit-v1.4.4-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
-   - v1.0.0~v1.4.3과 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
+1. GitHub Releases(`v1.4.5`)에서 `CarSplit-v1.4.5-dark.apk`를 내려받아 헤드유닛에 설치(출처를 알 수 없는 앱 설치 허용)
+   - v1.0.0~v1.4.4와 같은 패키지·같은 debug 서명(SHA-256 `039c78a4…23441a`)이라 기존 앱 위에 덮어쓰기 설치가 가능합니다. 저장된 조합·ADB 키는 그대로 유지됩니다.
 2. 앱 실행 → **`ADB 연결 및 인증`** 누르기 → 차량 화면에 뜨는 "USB 디버깅을 허용하시겠습니까?" 팝업에서 **`항상 허용`** 누르기
    - 성공하면 상태 배지가 `접근성 권한 켜짐` · `ADB 인증됨`으로 바뀝니다.
    - 포트가 닫혀 있다는 안내가 나오면 차량 개발자 옵션에서 USB 디버깅을 켜거나, 안내 다이얼로그에서 차량 IP/포트를 직접 입력해 보세요. PC가 있으면 `adb tcpip 5555`를 한 번 실행하면 됩니다.

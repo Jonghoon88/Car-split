@@ -29,6 +29,11 @@ object PresetStore {
     private const val KEY_ADB_PORT = "adb_port"
     private const val KEY_ADB_VERIFIED = "adb_verified"
 
+    // v1.4.5 360 카메라 분할 자동 복귀 (스위치 기본 ON, 감시 중인 마지막 실행 프리셋)
+    private const val KEY_CAMERA_RESTORE_ENABLED = "camera_restore_enabled"
+    private const val KEY_CAMERA_RESTORE_ARMED = "camera_restore_armed"
+    private const val KEY_CAMERA_RESTORE_PRESET = "camera_restore_preset"
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -133,6 +138,43 @@ object PresetStore {
 
     fun setAdbVerified(context: Context, verified: Boolean) {
         prefs(context).edit().putBoolean(KEY_ADB_VERIFIED, verified).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.4.5 — 360 카메라 후 분할 자동 복귀
+    // ---------------------------------------------------------------------
+
+    /** `360 카메라 후 분할 자동 복귀` 스위치 (기본 ON) */
+    fun isCameraRestoreEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CAMERA_RESTORE_ENABLED, true)
+
+    fun setCameraRestoreEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CAMERA_RESTORE_ENABLED, enabled).apply()
+        if (!enabled) disarmCameraRestore(context)
+    }
+
+    /** 마지막 실행한 프리셋 스냅샷을 저장하고 감시 상태로 표시한다 */
+    fun armCameraRestore(context: Context, preset: Preset) {
+        prefs(context).edit()
+            .putString(KEY_CAMERA_RESTORE_PRESET, preset.toJson().toString())
+            .putBoolean(KEY_CAMERA_RESTORE_ARMED, true)
+            .apply()
+    }
+
+    fun disarmCameraRestore(context: Context) {
+        prefs(context).edit().putBoolean(KEY_CAMERA_RESTORE_ARMED, false).apply()
+    }
+
+    fun isCameraRestoreArmed(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CAMERA_RESTORE_ARMED, false)
+
+    fun loadCameraRestorePreset(context: Context): Preset? {
+        val raw = prefs(context).getString(KEY_CAMERA_RESTORE_PRESET, null) ?: return null
+        return try {
+            Preset.fromJson(org.json.JSONObject(raw))
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun loadTiming(context: Context): TimingSettings {

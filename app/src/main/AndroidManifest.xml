@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- v1.4.5 — 360 카메라 분할 복귀 감시 포그라운드 서비스 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <queries>
         <intent>
@@ -44,6 +46,20 @@
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- v1.4.5 — 홈 화면 바로가기 진입점: 메인 화면 없이 바로 2분할 실행 후 종료 -->
+        <activity
+            android:name=".QuickSplitActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.car.splitlauncher.profile_run"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.car.splitlauncher.RUN_PROFILE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".SplitScreenService"
             android:exported="true"
@@ -56,6 +72,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- v1.4.5 — 360 카메라(com.byd.avc/) 종료 후 마지막 분할 자동 복귀 감시 -->
+        <service
+            android:name=".CameraRestoreService"
+            android:exported="false"
+            android:stopWithTask="false" />
     </application>
 
 </manifest>

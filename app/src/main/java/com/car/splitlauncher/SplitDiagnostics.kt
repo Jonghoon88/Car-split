@@ -34,6 +34,25 @@ object SplitDiagnostics {
         }
     }
 
+    /**
+     * v1.4.5 — 마지막 진단 로그 끝에 한 줄들을 덧붙인다 (360 카메라 복귀 서비스 기록용).
+     * 같은 키(`last_split_diag`)를 유지해 타이밍 설정 다이얼로그에서 함께 보인다.
+     */
+    fun append(context: Context, lines: List<String>) {
+        val filtered = lines.filter { it.isNotBlank() }
+        if (filtered.isEmpty()) return
+        try {
+            val prefs = context.applicationContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val current = prefs.getString(KEY_LAST, "").orEmpty()
+            val extra = filtered.joinToString("\n")
+            val combined = (if (current.isBlank()) extra else current + "\n" + extra).take(MAX_STORED)
+            prefs.edit().putString(KEY_LAST, combined).apply()
+        } catch (_: Throwable) {
+            // 진단 로그 추가 실패는 동작에 영향을 주지 않는다
+        }
+    }
+
     fun load(context: Context): String {
         return try {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

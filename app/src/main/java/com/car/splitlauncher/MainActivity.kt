@@ -420,6 +420,9 @@ class MainActivity : AppCompatActivity() {
         tvOrientation.text = if (preset.vertical) "상하" else "좌우"
 
         item.findViewById<TextView>(R.id.btnRun).setOnClickListener { runPreset(preset) }
+        item.findViewById<TextView>(R.id.btnShortcut).setOnClickListener {
+            pinShortcut(preset, ShortcutHelper.shortcutLabel(preset, leftLabel, rightLabel))
+        }
         item.findViewById<TextView>(R.id.btnEdit).setOnClickListener {
             startActivity(
                 Intent(this, PresetEditorActivity::class.java)
@@ -427,6 +430,19 @@ class MainActivity : AppCompatActivity() {
             )
         }
         item.findViewById<TextView>(R.id.btnDelete).setOnClickListener { confirmDelete(preset) }
+    }
+
+    /** v1.4.5 — 프리셋 카드 `바로가기`: 홈 화면에 바로가기 고정 요청 */
+    private fun pinShortcut(preset: Preset, label: String) {
+        val result = ShortcutHelper.requestPinShortcut(this, preset, label)
+        val message = when (result) {
+            ShortcutHelper.PinResult.Requested ->
+                "홈 화면에 바로가기 추가 요청을 보냈습니다. 확인 창이 뜨면 『추가』를 눌러 주세요."
+            ShortcutHelper.PinResult.AlreadyPinned -> "이미 홈 화면에 바로가기가 있습니다."
+            ShortcutHelper.PinResult.Unsupported -> "이 런처에서는 홈 화면 바로가기를 지원하지 않습니다."
+            ShortcutHelper.PinResult.Failed -> "바로가기를 추가하지 못했습니다."
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     /** 카드 아이콘을 바인딩하고 카드에 표시할 앱 이름을 돌려준다. */
@@ -473,6 +489,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "ADB로 2분할 실행 중…", Toast.LENGTH_SHORT).show()
             Thread({
                 val split = AdbConnector.executeSplitViaAdb(applicationContext, endpoint.host, endpoint.port, preset)
+                if (split.ok) {
+                    // v1.4.5 — 스위치 ON + ADB 인증 상태면 360 카메라 복귀 감시 시작
+                    CameraRestoreService.armIfEnabled(applicationContext, preset)
+                }
                 runOnUiThread {
                     runInProgress = false
                     if (isFinishing || isDestroyed) return@runOnUiThread
@@ -549,6 +569,8 @@ class MainActivity : AppCompatActivity() {
             .setMessage("'${preset.name}' 조합을 삭제할까요?")
             .setPositiveButton("삭제") { _, _ ->
                 PresetStore.deletePreset(this, preset.id)
+                // v1.4.5 — BYD 런처에 고정된 바로가기도 정리 요청 (try/catch)
+                ShortcutHelper.cancelPinnedShortcutBroadcast(this, preset.id)
                 Toast.makeText(this, "삭제했습니다.", Toast.LENGTH_SHORT).show()
                 renderPresets()
             }
@@ -564,6 +586,7 @@ class MainActivity : AppCompatActivity() {
         val etDragWait = view.findViewById<EditText>(R.id.etDelayDrag)
         val etDragDuration = view.findViewById<EditText>(R.id.etDragDuration)
         val swAutoDrag = view.findViewById<MaterialSwitch>(R.id.swAutoDrag)
+        val swCameraRestore = view.findViewById<MaterialSwitch>(R.id.swCameraRestore)
         val tvDiagLog = view.findViewById<TextView>(R.id.tvDiagLog)
 
         etSplit.setText(current.delaySplitMs.toString())
@@ -571,6 +594,7 @@ class MainActivity : AppCompatActivity() {
         etDragWait.setText(current.delayDragMs.toString())
         etDragDuration.setText(current.dragDurationMs.toString())
         swAutoDrag.isChecked = current.autoDragRatio
+        swCameraRestore.isChecked = PresetStore.isCameraRestoreEnabled(this)
 
         val diagPreview = SplitDiagnostics.preview(this, 4)
         tvDiagLog.text = if (diagPreview.isBlank()) "마지막 실행 진단 로그가 없습니다." else diagPreview
@@ -601,6 +625,12 @@ class MainActivity : AppCompatActivity() {
                     autoDragRatio = swAutoDrag.isChecked
                 )
                 PresetStore.saveTiming(this, settings)
+                // v1.4.5 — 360 카메라 후 분할 자동 복귀 스위치 (끄면 감시 서비스 즉시 중지)
+                val cameraRestore = swCameraRestore.isChecked
+                PresetStore.setCameraRestoreEnabled(this, cameraRestore)
+                if (!cameraRestore) {
+                    CameraRestoreService.stop(this)
+                }
                 Toast.makeText(this, "타이밍 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
@@ -611,6 +641,7 @@ class MainActivity : AppCompatActivity() {
                 etDragWait.setText(defaults.delayDragMs.toString())
                 etDragDuration.setText(defaults.dragDurationMs.toString())
                 swAutoDrag.isChecked = defaults.autoDragRatio
+                swCameraRestore.isChecked = true
             }
         }
         dialog.show()
