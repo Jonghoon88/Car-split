@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- v1.4.7 — 앱 내 업데이트: 다운로드한 APK를 설치 화면으로 열기 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v1.4.8 — 센트리 모드: 모션 감지·클립 녹화·스냅샷 -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <queries>
         <intent>
@@ -80,6 +82,20 @@
             android:name=".CameraRestoreService"
             android:exported="false"
             android:stopWithTask="false" />
+
+        <!-- v1.4.8 — 센트리 모드(모션 감지 녹화 + 내장 PWA 웹 서버 + 12V 저전압 감시) -->
+        <service
+            android:name=".SentryService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
+        <!-- v1.4.8 — 센트리 모드 화면 (클립 라이브러리 · 설정 · 진단) -->
+        <activity
+            android:name=".SentryActivity"
+            android:exported="false"
+            android:label="센트리 모드"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- v1.4.7 — 업데이트로 내려받은 APK를 설치 화면에 안전하게 넘기기 위한 FileProvider -->
         <provider

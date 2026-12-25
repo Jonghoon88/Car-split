@@ -6,8 +6,27 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.7 (UI 레이아웃 개편 + GitHub Releases 앱 내 업데이트)**
-- 설치 파일: GitHub Releases `v1.4.7` → `CarSplit-v1.4.7-dark.apk`
+- 버전: **v1.4.8 (오토스타트 관리 + 센트리 모드 기반)**
+- 설치 파일: GitHub Releases `v1.4.8` → `CarSplit-v1.4.8-dark.apk`
+
+## v1.4.8 변경 — 오토스타트 관리 + 센트리 모드 기반
+
+v1.4.7의 UI·앱 내 업데이트·순수 ADB 분할 엔진·360 카메라 복귀·기존 debug 서명은 그대로이며, 저장된 조합·ADB RSA 키도 보존됩니다.
+
+1. **오토스타트 관리 (`AutoStartManager.kt`)**
+   - `installTag = "${applicationInfo.sourceDir}:${versionCode}"` 로 설치본을 구분하고, `autostart_doze_whitelist_tag` / `autostart_byd_auto_tag` / `autostart_byd_visited_tag` / `autostart_last_diag` / `autostart_attempted_tag` 를 따로 저장합니다.
+   - Step A: `dumpsys deviceidle whitelist +com.car.splitlauncher`, `appops set ... RUN_IN_BACKGROUND allow`, `appops set ... RUN_ANY_IN_BACKGROUND allow` 후 `dumpsys deviceidle whitelist` 를 Kotlin 으로 파싱해 확인된 경우에만 Doze 태그 기록.
+   - Step B: `pm path com.byd.appstartmanagement`·`pm path com.byd.providers.appops`·`dumpsys package com.byd.providers.appops`·`content query --uri content://appops/` 를 읽기 전용으로 먼저 프로브. `com.car.splitlauncher` 행에 패키지 열 + 정수/불리언 오토스타트 열이 명확하고 권한 거부가 없을 때만 대상 지정 `content update ... --bind <열>=i:0`(BYD 반전 논리: OFF=허용) 후 재조회로 검증되면 `autostart_byd_auto_tag` 기록. 권한 거부·스키마 미인식·검증 실패 시 절대 허용됨으로 표시하지 않고 이유를 `autostart_last_diag` 에 기록.
+   - `ADB 인증됨` 상태에서 앱을 열면 설치본당 1회 백그라운드로 자동 시도(새 팝업 유발 안 함; RSA ADB 로직은 건드리지 않음).
+   - `타이밍 설정` 에 **오토스타트 카드**: 상태 배지(`자동 허용됨` 초록 / `업데이트 후 확인 필요` 앰버 / `설정 화면 확인함` 중립), Doze·BYD 상태 줄, 안내 팁, `오토스타트 설정 열기`(`com.byd.appstartmanagement` 실행, 없으면 앱 정보 설정 폴백), `오토스타트 자동 해제 재시도`. 진단 복사에 `autostart_last_diag` 포함.
+2. **센트리 모드 기반 (`SentryConfig.kt`, `SentryStorage.kt`, `SentryService.kt`, `SentryWebServer.kt`, `BatteryVoltageMonitor.kt`, `SentryActivity.kt`)**
+   - 헤더에 `센트리 모드` 필 추가(3×2 그리드는 그대로). Pickle Matte Dark 화면 `SentryActivity`.
+   - **모션 감지 녹화·클립 라이브러리**: Camera2 저해상도 YUV 프레임 휘도 그리드(32×24) 프레임 간 차이로 모션 감지(민감도 1~100, 연속 2프레임·쿨다운) → `MediaRecorder` 로 `filesDir/sentry_clips/` 에 MP4 녹화(기본 20초). 카메라 없음/사용 중/권한 없음에도 크래시하지 않고 상태·재시도. 용량 상한(기본 2048MB) 초과 시 오래된 클립부터 FIFO 삭제. 화면에서 목록(시간·크기·길이)·재생(`VideoView`)·단건 삭제·전체 삭제.
+   - **내장 PWA 웹 서버**: 순수 Kotlin `ServerSocket` HTTP 서버(기본 포트 8765), 4~8자리 PIN(첫 실행 시 6자리 자동 생성·화면에서 편집, 쿼리·`X-Sentry-Pin` 헤더·Bearer·쿠키 인증). `/`(로그인/PWA), `/manifest.json`, `/api/status`, `/api/clips`, `/api/clips/<name>`(파일명 검증으로 경로 탐색 차단), `/api/snapshot.jpg`(없으면 204), `/api/arm`, `/api/disarm`. `외부 접속 URL (선택)` 에 zrok/Cloudflare 터널 주소 보관. Safari 공유 → `홈 화면에 추가`.
+   - **12V 저전압 컷오프**: `dumpsys battery`(mV)·sysfs `voltage_now`(µV)·`BatteryManager` 를 읽어 8.0~16.0V 범위일 때만 12V 전압으로 인정. 읽지 못하면 `실차 확인 필요`(수치를 지어내지 않음). 기준(기본 12.0V) 이하면 센트리를 자동 종료하고 고우선 알림 `12V 저전압 감지 — 센트리 모드를 자동 종료했습니다` + 화면/PWA 경고 배너. 무장 중 30초마다 별도 스레드로 점검.
+   - **카메라·BYD 진단**: Camera2 `cameraIdList`·facing·level·YUV/JPEG 해상도 + ADB 읽기 전용(`ls -l /dev/video*`, `dumpsys media.camera`, `getprop`)을 저장·복사.
+3. **단위 테스트**: `V148AutoStartTest` 15 · `V148SentryStorageTest` 8 · `V148BatteryVoltageTest` 7 · `V148SentryWebTest` 11 (41개 추가, 기존 59개 포함 총 100개 통과).
+4. **버전**: `versionCode 13`, `versionName "1.4.8"`.
 
 ## v1.4.7 변경 — GitHub Releases 기반 앱 내 업데이트 (`업데이트 확인` → 다운로드 → SHA-256 검증 → 설치 화면)
 

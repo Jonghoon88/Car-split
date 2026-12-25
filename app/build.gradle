@@ -11,8 +11,8 @@ android {
         applicationId "com.car.splitlauncher"
         minSdk 26
         targetSdk 29
-        versionCode 12
-        versionName "1.4.7"
+        versionCode 13
+        versionName "1.4.8"
     }
 
     buildFeatures {

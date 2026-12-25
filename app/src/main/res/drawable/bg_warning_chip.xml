@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.4.8 — 앰버 상태 배지(업데이트 후 확인 필요): #3A2E17 캡슐 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF3A2E17" />
+    <corners android:radius="999dp" />
+</shape>

@@ -32,7 +32,7 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <!-- v1.4.7: GitHub Releases 기반 앱 내 업데이트 (확인 → 다운로드 → SHA-256 검증 → 설치 화면) -->
+        <!-- v1.4.7~8: GitHub Releases 기반 앱 내 업데이트 (확인 → 다운로드 → SHA-256 검증 → 설치 화면) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -60,7 +60,7 @@
                     android:id="@+id/tvCurrentVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="현재 v1.4.7"
+                    android:text="현재 v1.4.8"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -142,6 +142,105 @@
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- v1.4.8: 오토스타트 관리 (Doze 예외 자동 확인 + BYD 오토스타트 안내) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_glass_card_soft"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="오토스타트"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvAutoStartBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_warning_chip"
+                    android:paddingStart="9dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="3dp"
+                    android:singleLine="true"
+                    android:text="업데이트 후 확인 필요"
+                    android:textColor="@color/warning"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvAutoStartStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="2dp"
+                android:text="Doze 배터리 최적화 예외: 미확인 · BYD 오토스타트: 확인 필요"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvAutoStartTip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="2dp"
+                android:text="BYD 오토스타트는 업데이트 후 다시 풀어야 해요. CarSplit을 OFF(허용)로 바꿔 주세요."
+                android:textColor="@color/warning"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnOpenBydAutostart"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_glass_run_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="오토스타트 설정 열기"
+                    android:textColor="@color/btn_primary_text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnRetryAutostart"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_glass_pill_button"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="오토스타트 자동 해제 재시도"
+                    android:textColor="@color/btn_secondary_text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout

@@ -75,6 +75,10 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var autoRecoverInProgress = false
 
+    /** v1.4.8 — 오토스타트 자동 해제 시도가 진행 중인지 (중복 실행 방지) */
+    @Volatile
+    private var autoStartRunning = false
+
     /** 마지막 자동 복구 시각 (elapsedRealtime, 쿨다운용, v1.4.3) */
     @Volatile
     private var lastAutoRecoverAt = 0L
@@ -104,6 +108,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, PresetEditorActivity::class.java))
         }
         findViewById<TextView>(R.id.btnTiming).setOnClickListener { showTimingDialog() }
+        // v1.4.8 — 센트리 모드 진입
+        findViewById<TextView>(R.id.btnSentry).setOnClickListener {
+            startActivity(Intent(this, SentryActivity::class.java))
+        }
 
         maybeShowFirstRunGuide()
     }
@@ -114,6 +122,32 @@ class MainActivity : AppCompatActivity() {
         if (!adbConnecting) refreshAccessibilityCard()
         renderPresets()
         maybeAutoRecoverAccessibility()
+        // v1.4.8 — ADB 인증이 이미 되어 있으면 설치본당 1회 오토스타트 자동 해제 시도 (새 팝업 유발 안 함)
+        maybeAutoEnableAutoStart()
+    }
+
+    /**
+     * v1.4.8 — 오토스타트 자동 해제 1회 시도.
+     * ADB 인증 기록이 있고 이 설치본(installTag)에서 아직 시도하지 않았을 때만 백그라운드로 실행한다.
+     */
+    private fun maybeAutoEnableAutoStart() {
+        if (autoStartRunning || adbConnecting) return
+        if (!AutoStartManager.shouldAutoAttempt(this)) return
+        autoStartRunning = true
+        Thread({
+            try {
+                AutoStartManager.markAttempted(applicationContext)
+                val outcome = AutoStartManager.attemptWithConnector(applicationContext)
+                SplitDiagnostics.append(
+                    applicationContext,
+                    listOf("[autostart] " + outcome.steps.joinToString(" / "))
+                )
+            } catch (_: Throwable) {
+                // 실패 내용은 autostart_last_diag 에 남는다
+            } finally {
+                autoStartRunning = false
+            }
+        }, "carsplit-autostart-auto").start()
     }
 
     /**
@@ -311,6 +345,8 @@ class MainActivity : AppCompatActivity() {
         PresetStore.setAdbVerified(this, true)
         refreshAccessibilityCard()
         Toast.makeText(this, "ADB 인증 완료 · 접근성 권한을 켰습니다.", Toast.LENGTH_LONG).show()
+        // v1.4.8 — 방금 인증된 ADB 로 오토스타트 자동 해제를 1회 시도
+        maybeAutoEnableAutoStart()
         // 시스템 설정 반영이 조금 늦게 올 수 있어 한 번 더 새로고침
         window.decorView.postDelayed({
             if (!isFinishing && !isDestroyed && !adbConnecting) refreshAccessibilityCard()
@@ -789,8 +825,79 @@ class MainActivity : AppCompatActivity() {
         }
 
         val diagPreview = SplitDiagnostics.preview(this, 4)
-        tvDiagLog.text = if (diagPreview.isBlank()) "마지막 실행 진단 로그가 없습니다." else diagPreview
+        val hasAutoDiag = AutoStartManager.loadDiag(this).isNotBlank()
+        val autoNote = if (hasAutoDiag) "· 오토스타트 진단 포함 · 탭하여 전체 복사" else ""
+        tvDiagLog.text = when {
+            diagPreview.isBlank() && !hasAutoDiag -> "마지막 실행 진단 로그가 없습니다."
+            diagPreview.isBlank() -> autoNote
+            autoNote.isBlank() -> diagPreview
+            else -> diagPreview + "\n" + autoNote
+        }
         tvDiagLog.setOnClickListener { copyDiagnosticLog() }
+
+        // -----------------------------------------------------------------
+        // v1.4.8 — 오토스타트 관리 카드
+        // -----------------------------------------------------------------
+        val tvAutoStartBadge = view.findViewById<TextView>(R.id.tvAutoStartBadge)
+        val tvAutoStartStatus = view.findViewById<TextView>(R.id.tvAutoStartStatus)
+        val tvAutoStartTip = view.findViewById<TextView>(R.id.tvAutoStartTip)
+        val btnOpenBydAutostart = view.findViewById<TextView>(R.id.btnOpenBydAutostart)
+        val btnRetryAutostart = view.findViewById<TextView>(R.id.btnRetryAutostart)
+
+        fun renderAutoStartUi() {
+            val state = AutoStartManager.currentState(this)
+            tvAutoStartBadge.text = AutoStartManager.badgeText(state)
+            when (state.badge) {
+                AutoStartManager.Badge.AUTO_ALLOWED -> {
+                    tvAutoStartBadge.setBackgroundResource(R.drawable.bg_status_chip)
+                    tvAutoStartBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+                }
+                AutoStartManager.Badge.VISITED -> {
+                    tvAutoStartBadge.setBackgroundResource(R.drawable.bg_pill)
+                    tvAutoStartBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                }
+                AutoStartManager.Badge.NEEDS_CHECK -> {
+                    tvAutoStartBadge.setBackgroundResource(R.drawable.bg_warning_chip)
+                    tvAutoStartBadge.setTextColor(ContextCompat.getColor(this, R.color.warning))
+                }
+            }
+            tvAutoStartStatus.text = AutoStartManager.statusText(state)
+            val tip = AutoStartManager.tipText(state)
+            tvAutoStartTip.text = tip ?: ""
+            tvAutoStartTip.visibility = if (tip != null) View.VISIBLE else View.GONE
+        }
+
+        renderAutoStartUi()
+
+        btnOpenBydAutostart.setOnClickListener {
+            AutoStartManager.openBydAutoStartSettings(this)
+            renderAutoStartUi()
+        }
+        btnRetryAutostart.setOnClickListener {
+            if (autoStartRunning) return@setOnClickListener
+            autoStartRunning = true
+            Toast.makeText(this, "오토스타트 자동 해제를 다시 시도하는 중…", Toast.LENGTH_SHORT).show()
+            Thread({
+                val outcome = try {
+                    AutoStartManager.attemptWithConnector(applicationContext)
+                } catch (_: Throwable) {
+                    null
+                }
+                AutoStartManager.markAttempted(applicationContext)
+                runOnUiThread {
+                    autoStartRunning = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    renderAutoStartUi()
+                    val message = when {
+                        outcome == null -> "오토스타트 재시도 중 오류가 발생했습니다."
+                        outcome.bydAutoVerifiedThisRun -> "BYD 오토스타트 OFF(허용)를 자동으로 확인했습니다."
+                        outcome.dozeVerifiedThisRun -> "Doze 예외는 확인됐지만 BYD 오토스타트는 자동 해제하지 못했습니다. 『오토스타트 설정 열기』에서 OFF(허용)로 바꿔 주세요."
+                        else -> "오토스타트를 자동으로 해제하지 못했습니다. ADB 인증 상태를 확인하거나 『오토스타트 설정 열기』를 눌러 주세요."
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            }, "carsplit-autostart-retry").start()
+        }
 
         val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
             .setView(view)
@@ -841,9 +948,17 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** 타이밍 설정 다이얼로그의 진단 로그를 탭했을 때 전체 로그를 클립보드로 복사한다 (v1.4.3) */
+    /** 타이밍 설정 다이얼로그의 진단 로그를 탭했을 때 전체 로그를 클립보드로 복사한다 (v1.4.3, v1.4.8 오토스타트 진단 포함) */
     private fun copyDiagnosticLog() {
-        val text = SplitDiagnostics.load(this)
+        val split = SplitDiagnostics.load(this)
+        val autostart = AutoStartManager.loadDiag(this)
+        val text = buildString {
+            if (split.isNotBlank()) append(split)
+            if (autostart.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(autostart)
+            }
+        }
         if (text.isBlank()) {
             Toast.makeText(this, "저장된 진단 로그가 없습니다.", Toast.LENGTH_SHORT).show()
             return
