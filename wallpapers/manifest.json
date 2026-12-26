@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "wallpapers": [
+    {
+      "id": "seal-and-ray-night",
+      "title": "BYD 씰 & 레이 (야경 피클)",
+      "subtitle": "52나 2489 · 263마 8962 | 1920×1080 PNG",
+      "filename": "byd-seal-and-ray-pickle-fhd-1920x1080.png",
+      "url": "https://raw.githubusercontent.com/Jonghoon88/Car-split/main/wallpapers/byd-seal-and-ray-pickle-fhd-1920x1080.png",
+      "sizeBytes": 2553967,
+      "resolution": "1920x1080"
+    },
+    {
+      "id": "seal-white-night",
+      "title": "BYD 씰 화이트 (야경 피클)",
+      "subtitle": "52나 2489 단독 | 1920×1080 PNG",
+      "filename": "byd-seal-pickle-white-night-fhd-1920x1080.png",
+      "url": "https://raw.githubusercontent.com/Jonghoon88/Car-split/main/wallpapers/byd-seal-pickle-white-night-fhd-1920x1080.png",
+      "sizeBytes": 2549916,
+      "resolution": "1920x1080"
+    }
+  ]
+}

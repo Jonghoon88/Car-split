@@ -6,8 +6,32 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.4.8 (오토스타트 관리 + 센트리 모드 기반)**
-- 설치 파일: GitHub Releases `v1.4.8` → `CarSplit-v1.4.8-dark.apk`
+- 버전: **v1.4.9 (배경화면 메뉴 — 내장 FHD 2종 · GitHub 원격 연동)**
+- 설치 파일: GitHub Releases `v1.4.9` → `CarSplit-v1.4.9-dark.apk`
+
+## v1.4.9 변경 — 배경화면 메뉴 추가 (내장 FHD 2종 · GitHub 원격 연동)
+
+v1.4.8의 오토스타트 관리·센트리 모드·앱 내 업데이트·순수 ADB 분할 엔진·기존 debug 서명은 그대로이며, 저장된 조합·ADB RSA 키도 보존됩니다. 메인 화면 헤더의 `센트리 모드` 옆에 **`배경화면`** 필을 추가했습니다.
+
+1. **`WallpaperActivity.kt` — Pickle Matte Dark 배경화면 화면** (`activity_wallpaper.xml`, `item_wallpaper.xml`, `AspectRatioFrameLayout.kt`)
+   - 상단 바: `← 홈으로` · `배경화면` · `15.6인치 FHD · Pictures/CarSplit 자동 저장` · `GitHub 새로고침` · `앨범 열기`.
+   - 필터: `전체 (N)` · `앱 내장 (N)` · `GitHub 원격 (N)` + 우측 `마지막 확인: 방금 전 · Jonghoon88/Car-split/wallpapers`.
+   - 3열 카드 그리드: 16:9 썸네일(`inSampleSize` 디코딩 + LruCache 로 OOM 방지), 출처 배지(`내장됨` 초록 / `GitHub 원격` 파랑), `적용 중` 배지(SharedPreferences `wallpaper_applied_id`), 제목·부제·용량/오프라인 문구, 주요 버튼 `배경화면 적용`(미캐시 원격은 `다운로드 후 적용`), 보조 버튼 `미리보기`(전체 화면 · 두 손가락 확대 · 탭 닫기) / `Pictures 저장`.
+   - 원격 전용 항목이 없으면 목록 끝에 `새 배경화면 자동 추가` 안내 카드를 보여 줍니다(시안의 `전체 (3) / 앱 내장 (2) / GitHub 원격 (1)` 규칙).
+2. **`WallpaperRepository.kt` — 내장 카탈로그 · GitHub 원격 manifest · 안전한 다운로드**
+   - 내장 2종을 `app/src/main/assets/wallpapers/` 에 포함(오프라인 즉시 사용): `byd-seal-and-ray-pickle-fhd-1920x1080.png`(2,553,967 B, `BYD 씰 & 레이 (야경 피클)`), `byd-seal-pickle-white-night-fhd-1920x1080.png`(2,549,916 B, `BYD 씰 화이트 (야경 피클)`).
+   - 저장소 루트 `wallpapers/manifest.json` + 두 PNG 사본을 커밋해 `https://raw.githubusercontent.com/Jonghoon88/Car-split/main/wallpapers/manifest.json` 이 바로 살아 있습니다.
+   - **앞으로 새 배경화면은 APK 리빌드 없이**: `wallpapers/` 에 1920×1080 PNG 를 올리고 `wallpapers/manifest.json` 의 `wallpapers` 배열에 항목(`id`·`title`·`subtitle`·`filename`·`url`·`sizeBytes`·`resolution`)을 추가한 뒤 앱에서 `GitHub 새로고침` → `다운로드 후 적용`. (`url` 생략 시 저장소 raw 기본 경로 사용)
+   - id 중복 제거(내장 우선, 원격 중복은 먼저 나온 항목), 파일명 검증(ASCII 영숫자·`.`·`_`·`-` + `.png`, 경로 탐색·숨김 파일·다른 확장자 차단), 다운로드 스트리밍 + 상한(30MB) + PNG 매직 바이트(`89 50 4E 47`) 검증, `filesDir/wallpapers/` 캐시, manifest 캐시(`filesDir/wallpapers/manifest.json`).
+   - `org.json` 을 JVM 단위 테스트에서 쓸 수 없어 manifest 전용 순수 Kotlin `MiniJson` 파서를 둡니다.
+3. **`WallpaperManagerHelper.kt` — Pictures 저장 · 배경화면 적용 · 앨범 열기**
+   - `Pictures/CarSplit/<filename>` 저장: Android 10(API 29)+ 은 MediaStore(`RELATIVE_PATH = Pictures/CarSplit`, `IS_PENDING` 1→0, 같은 이름 기존 항목 정리)로 저장해 BYD DiLink `앨범` 앱에 바로 보이고, API 28 이하는 공용 Pictures 폴더 + `MediaScannerConnection`(이때만 `WRITE_EXTERNAL_STORAGE` `maxSdkVersion=28` 사용).
+   - 적용: Pictures 저장 → `WallpaperManager.setBitmap()` → `wallpaper_applied_id` 기록 → 토스트 `배경화면 적용 완료 · Pictures/CarSplit/에도 저장됨`. DiLink 이 막거나 `SecurityException`/`IOException` 이면 저장은 유지한 채 다이얼로그로 `앨범 열기`를 안내합니다.
+   - `앨범 열기`: 마지막으로 저장한 MediaStore content URI 를 갤러리로 열고, 안 되면 기본 갤러리 앱(`CATEGORY_APP_GALLERY`) → 일반 `image/*` 순으로 시도.
+   - `AndroidManifest.xml`: `SET_WALLPAPER` 권한 + `WallpaperActivity` 등록.
+4. **단위 테스트 추가 — `V149WallpaperTest` 12개 (기존 100개 포함 총 112개 통과)**
+   - 내장 2종 FHD PNG 실제 크기·IHDR 1920×1080·asset/저장소 사본 일치, `wallpapers/manifest.json` 검증, manifest 파싱(정상/오류 항목/깨진 JSON), MiniJson 이스케이프, 내장 우선 중복 제거, 파일명 경로 탐색 차단, `safeChildFile` 경로 확인, PNG 매직 바이트·다운로드 파일 검증, 필터·안내 카드 개수 규칙, `inSampleSize`, 크기/상대 시각 문구.
+5. **버전**: `versionCode 14`, `versionName "1.4.9"`.
 
 ## v1.4.8 변경 — 오토스타트 관리 + 센트리 모드 기반
 

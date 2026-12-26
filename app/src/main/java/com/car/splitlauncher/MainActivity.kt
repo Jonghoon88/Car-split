@@ -112,6 +112,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnSentry).setOnClickListener {
             startActivity(Intent(this, SentryActivity::class.java))
         }
+        // v1.4.9 — 배경화면 메뉴 진입 (센트리 모드 옆)
+        findViewById<TextView>(R.id.btnWallpaper).setOnClickListener {
+            startActivity(Intent(this, WallpaperActivity::class.java))
+        }
 
         maybeShowFirstRunGuide()
     }

@@ -46,4 +46,12 @@
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
     <color name="icon_bg">#FF0D0F12</color>
+
+    <!-- v1.4.9 — 배경화면 메뉴 배지 -->
+    <color name="badge_builtin_bg">#FF13291E</color>
+    <color name="badge_builtin_text">#FF4ADE80</color>
+    <color name="badge_remote_bg">#FF172133</color>
+    <color name="badge_remote_text">#FF93C5FD</color>
+    <color name="badge_applied_bg">#FFF3F4F6</color>
+    <color name="badge_applied_text">#FF111317</color>
 </resources>

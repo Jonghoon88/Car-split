@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.4.9 — 배경화면 카드 썸네일 컨테이너: 2차 중첩 표면 #1F2229, 라운드 14dp -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF1F2229" />
+    <corners android:radius="14dp" />
+</shape>

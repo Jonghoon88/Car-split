@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v1.4.8 — 센트리 모드: 모션 감지·클립 녹화·스냅샷 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- v1.4.9 — 배경화면: 시스템 배경화면 설정 + Android 9 이하 Pictures/CarSplit 저장 -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <queries>
         <intent>
@@ -96,6 +101,13 @@
             android:label="센트리 모드"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- v1.4.9 — 배경화면 메뉴 (내장 FHD 2종 · GitHub 원격 manifest 연동) -->
+        <activity
+            android:name=".WallpaperActivity"
+            android:exported="false"
+            android:label="배경화면"
+            android:resizeableActivity="true" />
 
         <!-- v1.4.7 — 업데이트로 내려받은 APK를 설치 화면에 안전하게 넘기기 위한 FileProvider -->
         <provider
