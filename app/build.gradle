@@ -11,8 +11,8 @@ android {
         applicationId "com.car.splitlauncher"
         minSdk 26
         targetSdk 29
-        versionCode 14
-        versionName "1.4.9"
+        versionCode 15
+        versionName "1.5.0"
     }
 
     buildFeatures {
@@ -46,4 +46,6 @@ dependencies {
     implementation 'dev.mobile:dadb:2.0.0'
 
     testImplementation 'junit:junit:4.13.2'
+    // v1.5.0 — JVM 단위 테스트에서 org.json(프리셋 JSON 직렬화)을 실제 구현으로 검증
+    testImplementation 'org.json:json:20240303'
 }

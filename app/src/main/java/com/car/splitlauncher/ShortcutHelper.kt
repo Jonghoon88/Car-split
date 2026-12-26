@@ -73,6 +73,53 @@ object ShortcutHelper {
         return combined.ifEmpty { "CarSplit" }
     }
 
+    /**
+     * v1.5.0 — 바로가기 라벨의 단어 중간 줄바꿈 수정.
+     * BYD DiLink 런처에서 "네이버지도 + 유튜브뮤직" 이 "네이버지도 + 유\n튜브뮤직" 처럼
+     * 단어 중간에서 잘리던 문제를 막기 위해, 두 앱 이름 사이에 명시적인 줄바꿈(`\n`)을 넣는다.
+     *   "네이버지도 + 유튜브뮤직" -> "네이버지도\n유튜브뮤직"
+     * 사용자가 직접 붙인 다른 이름("출근길" 등)이나 '+' 가 셋 이상인 이름은 건드리지 않는다.
+     */
+    fun lineBreakLabel(label: String): String {
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.contains('\n')) {
+            return trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        }
+        val parts = trimmed.split(Regex("\\s+\\+\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.size == 2) parts[0] + "\n" + parts[1] else trimmed
+    }
+
+    /** 바로가기 고정에 쓰는 최종 라벨 (앱 이름 사이 줄바꿈 포함) */
+    fun shortcutLineLabel(preset: Preset, leftLabel: String, rightLabel: String): String =
+        lineBreakLabel(shortcutLabel(preset, leftLabel, rightLabel)).ifEmpty { "CarSplit" }
+
+    /**
+     * Android `ShortcutInfo.setShortLabel()` 은 짧은 라벨(최대 18자)을 요구한다.
+     * v1.5.0 — 18자에서 글자 중간을 자르지 않고, 줄 단위로 통째로 담을 수 있는 만큼만 남긴다.
+     * 첫 줄 자체가 너무 길면 단어 끝을 살려 "…" 로 줄인다.
+     */
+    fun shortLabelFor(label: String, maxChars: Int = SHORT_LABEL_MAX): String {
+        val clean = label.trim()
+        if (clean.isEmpty()) return "CarSplit"
+        if (clean.length <= maxChars) return clean
+        val lines = clean.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val sb = StringBuilder()
+        for (line in lines) {
+            val needed = if (sb.isEmpty()) line.length else line.length + 1
+            if (sb.length + needed <= maxChars) {
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(line)
+            } else {
+                break
+            }
+        }
+        if (sb.isNotEmpty()) return sb.toString()
+        val first = lines.firstOrNull() ?: return clean.take(maxChars)
+        if (maxChars <= 1) return "…"
+        return first.take(maxChars - 1).trimEnd() + "…"
+    }
+
     fun dataUri(presetId: String): String = DATA_PREFIX + encode(presetId)
 
     fun requestFor(preset: Preset, label: String): ShortcutRequest = ShortcutRequest(
@@ -131,7 +178,7 @@ object ShortcutHelper {
      * 아이콘은 왼쪽+오른쪽 앱 아이콘을 나란히 합성한 다크 라운드 비트맵(없으면 CarSplit 아이콘).
      */
     fun requestPinShortcut(context: Context, preset: Preset, label: String): PinResult {
-        val request = requestFor(preset, label)
+        val request = requestFor(preset, lineBreakLabel(label))
         return try {
             val sm = context.getSystemService(Context.SHORTCUT_SERVICE) as? ShortcutManager
                 ?: return PinResult.Unsupported
@@ -144,7 +191,7 @@ object ShortcutHelper {
             if (isPinned(request.shortcutId, pinnedIds)) return PinResult.AlreadyPinned
             val icon = ShortcutIconFactory.create(context, preset)
             val shortcut = ShortcutInfo.Builder(context, request.shortcutId)
-                .setShortLabel(request.label.take(SHORT_LABEL_MAX))
+                .setShortLabel(shortLabelFor(request.label))
                 .setLongLabel(request.label)
                 .setIcon(Icon.createWithBitmap(icon))
                 .setIntent(shortcutIntent(context, request))

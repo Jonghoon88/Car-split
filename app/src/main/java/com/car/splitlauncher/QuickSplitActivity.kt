@@ -94,7 +94,7 @@ class QuickSplitActivity : Activity() {
                 if (outcome.ok) {
                     toast("분할화면을 실행했습니다.")
                 } else {
-                    toast("분할화면 실행에 실패했습니다. CarSplit의 『타이밍 설정』에서 진단 로그를 확인해 주세요.", long = true)
+                    toast("분할화면 실행에 실패했습니다. CarSplit의 『설정』에서 진단 로그를 확인해 주세요.", long = true)
                 }
                 finishQuietly()
             }

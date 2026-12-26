@@ -54,4 +54,14 @@
     <color name="badge_remote_text">#FF93C5FD</color>
     <color name="badge_applied_bg">#FFF3F4F6</color>
     <color name="badge_applied_text">#FF111317</color>
+
+    <!-- v1.5.0 — 왼쪽 사이드바 레일 -->
+    <color name="sidebar_surface">#FF16181D</color>
+    <color name="sidebar_border">#FF23262E</color>
+    <color name="sidebar_active_bg">#FFF3F4F6</color>
+    <color name="sidebar_active_text">#FF111317</color>
+    <color name="sidebar_item_text">#FFE5E7EB</color>
+    <color name="sidebar_section_text">#FF6B7280</color>
+    <color name="sidebar_dim_text">#FF9CA3AF</color>
+    <color name="sidebar_green">#FF4ADE80</color>
 </resources>

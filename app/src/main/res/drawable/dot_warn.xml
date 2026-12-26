@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.5.0 — ADB 연결 안 됨 상태 점 (앰버 #E0B15C) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#FFE0B15C" />
+</shape>

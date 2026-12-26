@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.checkbox.MaterialCheckBox
 import java.util.UUID
 
 class PresetEditorActivity : AppCompatActivity() {
@@ -50,6 +51,9 @@ class PresetEditorActivity : AppCompatActivity() {
     private lateinit var tvPreviewSecondName: TextView
     private lateinit var tvPreviewSecond: TextView
     private lateinit var btnDelete: TextView
+    private lateinit var cbMediaApp1: MaterialCheckBox
+    private lateinit var cbMediaApp2: MaterialCheckBox
+    private lateinit var cbAutoPlayMedia: MaterialCheckBox
 
     private val quickButtons = LinkedHashMap<Int, TextView>()
 
@@ -57,6 +61,9 @@ class PresetEditorActivity : AppCompatActivity() {
     private var rightPackage: String = ""
     private var ratio: Int = 50
     private var vertical: Boolean = false
+    // v1.5.0 — 미디어 앱 지정(0=없음, 1=앱1, 2=앱2) · 자동 실행 및 재생
+    private var mediaAppSlot: Int = MediaConfigPolicy.SLOT_NONE
+    private var autoPlayMedia: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,6 +95,9 @@ class PresetEditorActivity : AppCompatActivity() {
         tvPreviewSecondName = findViewById(R.id.tvPreviewSecondName)
         tvPreviewSecond = findViewById(R.id.tvPreviewSecond)
         btnDelete = findViewById(R.id.btnDelete)
+        cbMediaApp1 = findViewById(R.id.cbMediaApp1)
+        cbMediaApp2 = findViewById(R.id.cbMediaApp2)
+        cbAutoPlayMedia = findViewById(R.id.cbAutoPlayMedia)
 
         val presetId = intent.getStringExtra(EXTRA_PRESET_ID)
         val loaded = presetId?.let { PresetStore.findPreset(this, it) }
@@ -98,6 +108,8 @@ class PresetEditorActivity : AppCompatActivity() {
             rightPackage = loaded.rightPackage
             ratio = loaded.ratio.coerceIn(Preset.MIN_RATIO, Preset.MAX_RATIO)
             vertical = loaded.vertical
+            mediaAppSlot = loaded.mediaSlot
+            autoPlayMedia = loaded.shouldAutoPlayMedia
             tvEditorTitle.text = "조합 편집"
             btnDelete.visibility = View.VISIBLE
         } else {
@@ -131,19 +143,53 @@ class PresetEditorActivity : AppCompatActivity() {
             vertical = !vertical
             updateAll()
         }
+        // v1.5.0 — 미디어 앱 체크박스: 앱 1 / 앱 2 상호 배타, 자동 재생은 미디어 앱 지정 시에만
+        cbMediaApp1.setOnClickListener {
+            mediaAppSlot = MediaConfigPolicy.selectSlot(
+                mediaAppSlot, MediaConfigPolicy.SLOT_APP1, cbMediaApp1.isChecked
+            )
+            if (!MediaConfigPolicy.autoPlayAvailable(mediaAppSlot)) autoPlayMedia = false
+            renderMediaUi()
+        }
+        cbMediaApp2.setOnClickListener {
+            mediaAppSlot = MediaConfigPolicy.selectSlot(
+                mediaAppSlot, MediaConfigPolicy.SLOT_APP2, cbMediaApp2.isChecked
+            )
+            if (!MediaConfigPolicy.autoPlayAvailable(mediaAppSlot)) autoPlayMedia = false
+            renderMediaUi()
+        }
+        cbAutoPlayMedia.setOnClickListener {
+            autoPlayMedia = MediaConfigPolicy.normalizeAutoPlay(mediaAppSlot, cbAutoPlayMedia.isChecked)
+            renderMediaUi()
+        }
         paneLeft.setOnClickListener { pickApp(isLeft = true) }
         paneRight.setOnClickListener { pickApp(isLeft = false) }
         findViewById<TextView>(R.id.btnSwap).setOnClickListener {
             val temp = leftPackage
             leftPackage = rightPackage
             rightPackage = temp
+            // 미디어 앱 지정도 함께 자리를 옮긴다 (앱1 ↔ 앱2)
+            mediaAppSlot = MediaConfigPolicy.swapSlot(mediaAppSlot)
             updateAppPanes()
+            renderMediaUi()
         }
         findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.btnSave).setOnClickListener { savePreset() }
         btnDelete.setOnClickListener { confirmDelete() }
 
         updateAll()
+        renderMediaUi()
+    }
+
+    /** v1.5.0 — 미디어 앱 체크박스 상태 반영: 상호 배타 · 미디어 앱 미지정 시 자동 재생 비활성 */
+    private fun renderMediaUi() {
+        cbMediaApp1.isChecked = MediaConfigPolicy.isSlotSelected(mediaAppSlot, MediaConfigPolicy.SLOT_APP1)
+        cbMediaApp2.isChecked = MediaConfigPolicy.isSlotSelected(mediaAppSlot, MediaConfigPolicy.SLOT_APP2)
+        val canAutoPlay = MediaConfigPolicy.autoPlayAvailable(mediaAppSlot)
+        if (!canAutoPlay) autoPlayMedia = false
+        cbAutoPlayMedia.isEnabled = canAutoPlay
+        cbAutoPlayMedia.isChecked = canAutoPlay && autoPlayMedia
+        cbAutoPlayMedia.alpha = if (canAutoPlay) 1f else 0.45f
     }
 
     private fun setRatio(value: Int) {
@@ -336,7 +382,9 @@ class PresetEditorActivity : AppCompatActivity() {
             leftPackage = leftPackage,
             rightPackage = rightPackage,
             ratio = ratio.coerceIn(Preset.MIN_RATIO, Preset.MAX_RATIO),
-            vertical = vertical
+            vertical = vertical,
+            mediaAppSlot = MediaConfigPolicy.normalizeSlot(mediaAppSlot),
+            autoPlayMedia = MediaConfigPolicy.normalizeAutoPlay(mediaAppSlot, autoPlayMedia)
         )
         PresetStore.upsertPreset(this, saved)
         Toast.makeText(this, "저장했습니다.", Toast.LENGTH_SHORT).show()

@@ -685,6 +685,21 @@ object AdbConnector {
                 }
             }
 
+            // 4) v1.5.0 — 미디어 앱 자동 실행 및 재생: 분할이 자리 잡은 뒤 잠깐 기다렸다가
+            //    KEYCODE_MEDIA_PLAY(126) 를 한 번 보낸다. 실패해도 분할 결과에는 영향이 없다.
+            if (MediaConfigPolicy.shouldAutoPlay(preset.mediaSlot, preset.autoPlayMedia)) {
+                try {
+                    sleepQuietly(MediaConfigPolicy.settleDelayMs())
+                    val mediaOk = cmd("media autoplay", MediaConfigPolicy.mediaPlayCommand())
+                    diag.add(
+                        "media autoplay: " + if (mediaOk) "✓ slot=${preset.mediaSlot}"
+                        else "✗ 실패(분할 결과에는 영향 없음)"
+                    )
+                } catch (e: Throwable) {
+                    diag.add("media autoplay 오류(무시): ${technicalDetail(e)}")
+                }
+            }
+
             saveDiag()
             Log.i(TAG, "ADB 2분할 실행 완료 (split=$splitOk)\n" + steps.joinToString("\n"))
             return SplitOutcome(true, endpoint, "adb-shell", steps)

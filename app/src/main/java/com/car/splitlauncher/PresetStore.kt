@@ -37,6 +37,9 @@ object PresetStore {
     // v1.4.7 앱 내 업데이트용 선택적 GitHub 토큰 (Fine-grained PAT, Contents: Read)
     private const val KEY_GITHUB_TOKEN = "github_update_token"
 
+    // v1.5.0 왼쪽 사이드바 접힘 상태 (기본 펼침)
+    private const val KEY_SIDEBAR_COLLAPSED = "sidebar_collapsed"
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -190,6 +193,17 @@ object PresetStore {
 
     fun saveGithubToken(context: Context, token: String) {
         prefs(context).edit().putString(KEY_GITHUB_TOKEN, token.trim()).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.5.0 — 왼쪽 사이드바 접힘 상태
+    // ---------------------------------------------------------------------
+
+    fun isSidebarCollapsed(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SIDEBAR_COLLAPSED, false)
+
+    fun setSidebarCollapsed(context: Context, collapsed: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SIDEBAR_COLLAPSED, collapsed).apply()
     }
 
     fun loadTiming(context: Context): TimingSettings {

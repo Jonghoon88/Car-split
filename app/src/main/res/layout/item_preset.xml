@@ -103,6 +103,26 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
+        <!-- v1.5.0 — 미디어 앱 지정 · 자동 재생 배지 (지정됐을 때만 보임) -->
+        <TextView
+            android:id="@+id/tvMediaBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_status_chip"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="9dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="5dp"
+            android:singleLine="true"
+            android:text="♪ 자동재생"
+            android:textColor="@color/accent_green"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <Space
             android:layout_width="0dp"
             android:layout_height="1dp"

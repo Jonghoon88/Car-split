@@ -9,13 +9,16 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -63,6 +66,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDotContainer: FrameLayout
     private lateinit var statusDot: View
 
+    // v1.5.0 — 왼쪽 사이드바 내비게이션 레일
+    private lateinit var sidebarRoot: View
+    private lateinit var sidebarBrand: View
+    private lateinit var sidebarBrandText: View
+    private lateinit var sidebarAdbRow: View
+    private lateinit var tvSidebarAdb: TextView
+    private lateinit var sidebarAdbDotContainer: FrameLayout
+    private lateinit var sidebarAdbDot: View
+    private lateinit var btnSidebarToggle: TextView
+    private lateinit var lblSidebarFeatures: TextView
+    private lateinit var lblSidebarSystem: TextView
+    private lateinit var navPresets: View
+    private lateinit var navSentry: View
+    private lateinit var navWallpaper: View
+    private lateinit var navTiming: View
+    private lateinit var navSettings: View
+    private lateinit var sidebarGlyphLabels: List<Pair<TextView, TextView>>
+    private var sidebarCollapsed = false
+
     /** 앱 내장 ADB 연결 작업이 진행 중인지 (중복 실행 방지) */
     @Volatile
     private var adbConnecting = false
@@ -89,11 +111,6 @@ class MainActivity : AppCompatActivity() {
 
         presetGrid = findViewById(R.id.presetGrid)
         tvEmptyPresets = findViewById(R.id.tvEmptyPresets)
-        // v1.4.6 — BYD DiLink 가로 태블릿(약 1280dp)은 3열 × 2줄 = 한 화면 6조합, 좁은 화면은 2열
-        val spanCount = MainLayoutPolicy.gridSpanCount(resources.configuration.screenWidthDp)
-        presetGrid.layoutManager = GridLayoutManager(this, spanCount)
-        presetGrid.adapter = presetAdapter
-        presetGrid.setHasFixedSize(false)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvAccessibilityHint = findViewById(R.id.tvAccessibilityHint)
         tvAdbBadge = findViewById(R.id.tvAdbBadge)
@@ -102,22 +119,130 @@ class MainActivity : AppCompatActivity() {
         statusDotContainer = findViewById(R.id.statusDotContainer)
         statusDot = findViewById(R.id.statusDot)
 
+        // v1.5.0 — 사이드바 상태를 먼저 읽어 콘텐츠 폭에 맞는 그리드 열 수(3열/2열)를 정한다
+        sidebarCollapsed = PresetStore.isSidebarCollapsed(this)
+        val spanCount = SidebarPolicy.contentGridColumns(resources.configuration.screenWidthDp, sidebarCollapsed)
+        presetGrid.layoutManager = GridLayoutManager(this, spanCount)
+        presetGrid.adapter = presetAdapter
+        presetGrid.setHasFixedSize(false)
+
+        bindSidebar()
+        applySidebarState(sidebarCollapsed, persist = false)
+
         btnOpenAccessibility.setOnClickListener { openAccessibilitySettings() }
         btnAdbConnect.setOnClickListener { startAdbConnect() }
         findViewById<TextView>(R.id.btnAddPreset).setOnClickListener {
             startActivity(Intent(this, PresetEditorActivity::class.java))
         }
-        findViewById<TextView>(R.id.btnTiming).setOnClickListener { showTimingDialog() }
-        // v1.4.8 — 센트리 모드 진입
-        findViewById<TextView>(R.id.btnSentry).setOnClickListener {
-            startActivity(Intent(this, SentryActivity::class.java))
-        }
-        // v1.4.9 — 배경화면 메뉴 진입 (센트리 모드 옆)
-        findViewById<TextView>(R.id.btnWallpaper).setOnClickListener {
-            startActivity(Intent(this, WallpaperActivity::class.java))
-        }
 
         maybeShowFirstRunGuide()
+    }
+
+    /** v1.5.0 — 왼쪽 사이드바 내비게이션 레일 연결 (OverDrive 스타일) */
+    private fun bindSidebar() {
+        sidebarRoot = findViewById(R.id.sidebarRoot)
+        sidebarBrand = findViewById(R.id.sidebarBrand)
+        sidebarBrandText = findViewById(R.id.sidebarBrandText)
+        tvSidebarAdb = findViewById(R.id.tvSidebarAdb)
+        sidebarAdbDotContainer = findViewById(R.id.sidebarAdbDotContainer)
+        sidebarAdbDot = findViewById(R.id.sidebarAdbDot)
+        sidebarAdbRow = sidebarAdbDotContainer.parent as View
+        btnSidebarToggle = findViewById(R.id.btnSidebarToggle)
+        lblSidebarFeatures = findViewById(R.id.lblSidebarFeatures)
+        lblSidebarSystem = findViewById(R.id.lblSidebarSystem)
+        navPresets = findViewById(R.id.navPresets)
+        navSentry = findViewById(R.id.navSentry)
+        navWallpaper = findViewById(R.id.navWallpaper)
+        navTiming = findViewById(R.id.navTiming)
+        navSettings = findViewById(R.id.navSettings)
+        sidebarGlyphLabels = listOf(
+            findViewById<TextView>(R.id.navPresetsGlyph) to findViewById(R.id.navPresetsLabel),
+            findViewById<TextView>(R.id.navSentryGlyph) to findViewById(R.id.navSentryLabel),
+            findViewById<TextView>(R.id.navWallpaperGlyph) to findViewById(R.id.navWallpaperLabel),
+            findViewById<TextView>(R.id.navTimingGlyph) to findViewById(R.id.navTimingLabel),
+            findViewById<TextView>(R.id.navSettingsGlyph) to findViewById(R.id.navSettingsLabel)
+        )
+        lblSidebarFeatures.text = "기능"
+        lblSidebarSystem.text = "시스템"
+
+        navPresets.setOnClickListener {
+            // 현재 화면(분할 조합) — 맨 위로 스크롤만 한다
+            findViewById<ScrollView>(R.id.contentScroll)?.smoothScrollTo(0, 0)
+        }
+        navSentry.setOnClickListener {
+            startActivity(Intent(this, SentryActivity::class.java))
+        }
+        navWallpaper.setOnClickListener {
+            startActivity(Intent(this, WallpaperActivity::class.java))
+        }
+        navTiming.setOnClickListener { showTimingDialog() }
+        navSettings.setOnClickListener { showSettingsDialog() }
+        btnSidebarToggle.setOnClickListener {
+            sidebarCollapsed = SidebarPolicy.toggleCollapsed(sidebarCollapsed)
+            applySidebarState(sidebarCollapsed)
+        }
+    }
+
+    /** v1.5.0 — 사이드바 펼침/접힘 반영 (접힘 상태는 SharedPreferences 에 저장) */
+    private fun applySidebarState(collapsed: Boolean, persist: Boolean = true) {
+        sidebarRoot.layoutParams = sidebarRoot.layoutParams.apply {
+            width = dp(SidebarPolicy.widthDp(collapsed))
+        }
+        val labelsVisible = SidebarPolicy.labelsVisible(collapsed)
+        val labelVis = if (labelsVisible) View.VISIBLE else View.GONE
+        sidebarBrandText.visibility = labelVis
+        (sidebarBrand as? LinearLayout)?.gravity =
+            if (collapsed) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        lblSidebarFeatures.visibility =
+            if (SidebarPolicy.sectionLabelsVisible(collapsed)) View.VISIBLE else View.GONE
+        lblSidebarSystem.visibility =
+            if (SidebarPolicy.sectionLabelsVisible(collapsed)) View.VISIBLE else View.GONE
+        val itemGravity = if (collapsed) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        listOf(navPresets, navSentry, navWallpaper, navTiming, navSettings).forEach { item ->
+            (item as? LinearLayout)?.gravity = itemGravity
+            if (collapsed) item.setPadding(0, 0, 0, 0)
+            else item.setPadding(dp(12), 0, dp(8), 0)
+        }
+        sidebarGlyphLabels.forEach { (_, label) -> label.visibility = labelVis }
+        tvSidebarAdb.visibility = labelVis
+        (sidebarAdbRow as? LinearLayout)?.gravity = itemGravity
+        if (collapsed) sidebarAdbRow.setPadding(0, 0, 0, dp(8))
+        else sidebarAdbRow.setPadding(dp(8), 0, dp(4), dp(8))
+        btnSidebarToggle.text =
+            if (collapsed) SidebarPolicy.toggleGlyph(true) else SidebarPolicy.toggleLabel(false)
+        btnSidebarToggle.contentDescription =
+            SidebarPolicy.toggleLabel(collapsed).removePrefix("‹ ").removePrefix("› ")
+        sidebarRoot.requestLayout()
+        updateGridColumns()
+        updateSidebarAdbStatus(PresetStore.isAdbVerified(this))
+        if (persist) PresetStore.setSidebarCollapsed(this, collapsed)
+    }
+
+    /** 사이드바 폭을 뺀 콘텐츠 폭에 맞춰 그리드 열 수를 다시 계산한다 (DiLink 1280dp → 3열 유지) */
+    private fun updateGridColumns() {
+        if (!::presetGrid.isInitialized) return
+        val span = SidebarPolicy.contentGridColumns(
+            resources.configuration.screenWidthDp,
+            sidebarCollapsed
+        )
+        val current = (presetGrid.layoutManager as? GridLayoutManager)?.spanCount
+        if (current != span) {
+            presetGrid.layoutManager = GridLayoutManager(this, span)
+        }
+    }
+
+    /** 사이드바 하단 ADB 상태 점·문구 (인증됨 = 초록, 연결 안 됨 = 앰버) */
+    private fun updateSidebarAdbStatus(adbVerified: Boolean) {
+        tvSidebarAdb.text = SidebarPolicy.adbStatusLabel(adbVerified)
+        if (adbVerified) {
+            sidebarAdbDotContainer.setBackgroundResource(R.drawable.bg_status_chip)
+            sidebarAdbDot.setBackgroundResource(R.drawable.dot_on)
+            tvSidebarAdb.setTextColor(ContextCompat.getColor(this, R.color.sidebar_green))
+        } else {
+            sidebarAdbDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
+            sidebarAdbDot.setBackgroundResource(R.drawable.dot_warn)
+            tvSidebarAdb.setTextColor(ContextCompat.getColor(this, R.color.sidebar_dim_text))
+        }
     }
 
     override fun onResume() {
@@ -125,6 +250,7 @@ class MainActivity : AppCompatActivity() {
         // ADB 인증 대기 중에는(차량 허용 팝업을 기다리는 동안) 안내 문구를 덮어쓰지 않는다
         if (!adbConnecting) refreshAccessibilityCard()
         renderPresets()
+        updateGridColumns()
         maybeAutoRecoverAccessibility()
         // v1.4.8 — ADB 인증이 이미 되어 있으면 설치본당 1회 오토스타트 자동 해제 시도 (새 팝업 유발 안 함)
         maybeAutoEnableAutoStart()
@@ -407,6 +533,7 @@ class MainActivity : AppCompatActivity() {
         val accessibilityOn = isAccessibilityOn()
         tvAdbBadge.visibility = if (adbVerified) View.VISIBLE else View.GONE
         tvAdbBadge.text = CompactStatusPolicy.ADB_BADGE
+        updateSidebarAdbStatus(adbVerified)
 
         if (accessibilityOn) {
             tvAccessibilityStatus.text = CompactStatusPolicy.statusLabel(true)
@@ -486,10 +613,19 @@ class MainActivity : AppCompatActivity() {
         )
 
         tvRatioBadge.text = preset.badgeLabel()
+        // v1.5.0 — 미디어 앱 지정 · 자동 재생 배지
+        val tvMediaBadge = item.findViewById<TextView>(R.id.tvMediaBadge)
+        val mediaBadge = MediaConfigPolicy.cardBadge(preset.mediaSlot, preset.shouldAutoPlayMedia)
+        if (mediaBadge != null) {
+            tvMediaBadge.text = mediaBadge
+            tvMediaBadge.visibility = View.VISIBLE
+        } else {
+            tvMediaBadge.visibility = View.GONE
+        }
 
         item.findViewById<TextView>(R.id.btnRun).setOnClickListener { runPreset(preset) }
         item.findViewById<TextView>(R.id.btnShortcut).setOnClickListener {
-            pinShortcut(preset, ShortcutHelper.shortcutLabel(preset, leftLabel, rightLabel))
+            pinShortcut(preset, ShortcutHelper.shortcutLineLabel(preset, leftLabel, rightLabel))
         }
         item.findViewById<TextView>(R.id.btnEdit).setOnClickListener {
             startActivity(
@@ -568,6 +704,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "ADB로 2분할을 실행했습니다.", Toast.LENGTH_SHORT).show()
                     } else if (SplitScreenService.instance != null && SplitScreenService.requestSplit(this, preset)) {
                         Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+                        scheduleMediaAutoPlay(preset)
                     } else {
                         launchFallbackWithoutAccessibility(preset)
                     }
@@ -580,13 +717,48 @@ class MainActivity : AppCompatActivity() {
         // 접근성 서비스는 ADB 미인증 기기용 폴백으로만 유지한다
         if (SplitScreenService.instance != null && SplitScreenService.requestSplit(this, preset)) {
             Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+            scheduleMediaAutoPlay(preset)
             return
         }
         if (SplitScreenService.isEnabled(this) && SplitScreenService.requestSplit(this, preset)) {
             Toast.makeText(this, "분할화면 실행 중…", Toast.LENGTH_SHORT).show()
+            scheduleMediaAutoPlay(preset)
             return
         }
         launchFallbackWithoutAccessibility(preset)
+    }
+
+    /**
+     * v1.5.0 — ADB 분할 엔진을 거치지 않는 실행 경로(접근성/폴백)에서도
+     * 미디어 앱 자동 재생을 잠깐 기다렸다가 한 번 보낸다.
+     * 저장된 ADB 키가 없거나 실패하면 조용히 넘어가 분할 실행에는 영향을 주지 않는다.
+     */
+    private fun scheduleMediaAutoPlay(preset: Preset) {
+        if (!MediaConfigPolicy.shouldAutoPlay(preset.mediaSlot, preset.autoPlayMedia)) return
+        if (!AdbConnector.hasStoredKey(this)) return
+        val endpoint = PresetStore.loadAdbEndpoint(this)
+        val appContext = applicationContext
+        Thread({
+            try {
+                Thread.sleep(MediaConfigPolicy.settleDelayMs())
+                val result = AdbConnector.executeShell(
+                    appContext,
+                    endpoint.host,
+                    endpoint.port,
+                    MediaConfigPolicy.mediaPlayCommand()
+                )
+                SplitDiagnostics.append(
+                    appContext,
+                    listOf(
+                        "[media] autoplay " +
+                            if (result.ok) "✓ slot=${preset.mediaSlot}"
+                            else "✗ ${result.message.take(120)}"
+                    )
+                )
+            } catch (_: Throwable) {
+                // 자동 재생 실패는 분할 결과에 영향을 주지 않는다
+            }
+        }, "carsplit-media-autoplay").start()
     }
 
     /** 접근성 서비스가 바인딩되어 instance 가 생길 때까지 짧게 폴링한다 */
@@ -626,6 +798,7 @@ class MainActivity : AppCompatActivity() {
         )
         if (ok) {
             Toast.makeText(this, "접근성 없이 2분할 실행을 시도했습니다.", Toast.LENGTH_LONG).show()
+            scheduleMediaAutoPlay(preset)
         } else {
             Toast.makeText(this, "앱을 실행할 수 없습니다. 설치 상태를 확인해 주세요.", Toast.LENGTH_LONG).show()
         }
@@ -646,6 +819,9 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // ---------------------------------------------------------------------
+    // v1.5.0 — 타이밍 설정: 대기 시간(ms) 항목 + 분할 관련 스위치 + 저장/기본값만
+    // ---------------------------------------------------------------------
     private fun showTimingDialog() {
         val current = PresetStore.loadTiming(this)
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_timing, null)
@@ -655,7 +831,6 @@ class MainActivity : AppCompatActivity() {
         val etDragDuration = view.findViewById<EditText>(R.id.etDragDuration)
         val swAutoDrag = view.findViewById<MaterialSwitch>(R.id.swAutoDrag)
         val swCameraRestore = view.findViewById<MaterialSwitch>(R.id.swCameraRestore)
-        val tvDiagLog = view.findViewById<TextView>(R.id.tvDiagLog)
 
         etSplit.setText(current.delaySplitMs.toString())
         etSecond.setText(current.delaySecondAppMs.toString())
@@ -663,6 +838,60 @@ class MainActivity : AppCompatActivity() {
         etDragDuration.setText(current.dragDurationMs.toString())
         swAutoDrag.isChecked = current.autoDragRatio
         swCameraRestore.isChecked = PresetStore.isCameraRestoreEnabled(this)
+
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
+            .setView(view)
+            .setPositiveButton("저장", null)
+            .setNegativeButton("취소", null)
+            .setNeutralButton("기본값", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val split = etSplit.text.toString().trim().toIntOrNull()
+                val second = etSecond.text.toString().trim().toIntOrNull()
+                val dragWait = etDragWait.text.toString().trim().toIntOrNull()
+                val dragDuration = etDragDuration.text.toString().trim().toIntOrNull()
+                if (split == null || second == null || dragWait == null || dragDuration == null) {
+                    Toast.makeText(this, "대기 시간은 숫자로 입력해 주세요.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val settings = TimingSettings(
+                    delaySplitMs = TimingSettings.clampWait(split),
+                    delaySecondAppMs = TimingSettings.clampWait(second),
+                    delayDragMs = TimingSettings.clampWait(dragWait),
+                    dragDurationMs = TimingSettings.clampDragDuration(dragDuration),
+                    autoDragRatio = swAutoDrag.isChecked
+                )
+                PresetStore.saveTiming(this, settings)
+                // v1.4.5 — 360 카메라 후 분할 자동 복귀 스위치 (끄면 감시 서비스 즉시 중지)
+                val cameraRestore = swCameraRestore.isChecked
+                PresetStore.setCameraRestoreEnabled(this, cameraRestore)
+                if (!cameraRestore) {
+                    CameraRestoreService.stop(this)
+                }
+                Toast.makeText(this, "타이밍 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val defaults = TimingSettings.defaults()
+                etSplit.setText(defaults.delaySplitMs.toString())
+                etSecond.setText(defaults.delaySecondAppMs.toString())
+                etDragWait.setText(defaults.delayDragMs.toString())
+                etDragDuration.setText(defaults.dragDurationMs.toString())
+                swAutoDrag.isChecked = defaults.autoDragRatio
+                swCameraRestore.isChecked = true
+            }
+        }
+        dialog.show()
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.5.0 — 설정 다이얼로그 (타이밍 설정에서 분리)
+    //   앱 업데이트(AppUpdater) · 오토스타트(AutoStartManager) · 마지막 실행 진단 로그
+    // ---------------------------------------------------------------------
+    private fun showSettingsDialog() {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null)
 
         // -----------------------------------------------------------------
         // v1.4.7 — GitHub Releases 기반 앱 내 업데이트
@@ -828,6 +1057,10 @@ class MainActivity : AppCompatActivity() {
             }, "carsplit-update-download").start()
         }
 
+        // -----------------------------------------------------------------
+        // 마지막 실행 진단 로그 (v1.4.3, v1.4.8 오토스타트 진단 포함)
+        // -----------------------------------------------------------------
+        val tvDiagLog = view.findViewById<TextView>(R.id.tvDiagLog)
         val diagPreview = SplitDiagnostics.preview(this, 4)
         val hasAutoDiag = AutoStartManager.loadDiag(this).isNotBlank()
         val autoNote = if (hasAutoDiag) "· 오토스타트 진단 포함 · 탭하여 전체 복사" else ""
@@ -903,51 +1136,17 @@ class MainActivity : AppCompatActivity() {
             }, "carsplit-autostart-retry").start()
         }
 
+        // 하단 버전·저장소 표기
+        view.findViewById<TextView>(R.id.tvVersionFooter).text =
+            "CarSplit v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · Jonghoon88/Car-split"
+
         val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
             .setView(view)
-            .setPositiveButton("저장", null)
-            .setNegativeButton("취소", null)
-            .setNeutralButton("기본값", null)
+            .setPositiveButton("닫기", null)
             .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val split = etSplit.text.toString().trim().toIntOrNull()
-                val second = etSecond.text.toString().trim().toIntOrNull()
-                val dragWait = etDragWait.text.toString().trim().toIntOrNull()
-                val dragDuration = etDragDuration.text.toString().trim().toIntOrNull()
-                if (split == null || second == null || dragWait == null || dragDuration == null) {
-                    Toast.makeText(this, "대기 시간은 숫자로 입력해 주세요.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val settings = TimingSettings(
-                    delaySplitMs = TimingSettings.clampWait(split),
-                    delaySecondAppMs = TimingSettings.clampWait(second),
-                    delayDragMs = TimingSettings.clampWait(dragWait),
-                    dragDurationMs = TimingSettings.clampDragDuration(dragDuration),
-                    autoDragRatio = swAutoDrag.isChecked
-                )
-                PresetStore.saveTiming(this, settings)
-                // v1.4.7 — 업데이트용 GitHub 토큰도 함께 저장
-                PresetStore.saveGithubToken(this, etGithubToken.text.toString().trim())
-                // v1.4.5 — 360 카메라 후 분할 자동 복귀 스위치 (끄면 감시 서비스 즉시 중지)
-                val cameraRestore = swCameraRestore.isChecked
-                PresetStore.setCameraRestoreEnabled(this, cameraRestore)
-                if (!cameraRestore) {
-                    CameraRestoreService.stop(this)
-                }
-                Toast.makeText(this, "타이밍 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val defaults = TimingSettings.defaults()
-                etSplit.setText(defaults.delaySplitMs.toString())
-                etSecond.setText(defaults.delaySecondAppMs.toString())
-                etDragWait.setText(defaults.delayDragMs.toString())
-                etDragDuration.setText(defaults.dragDurationMs.toString())
-                swAutoDrag.isChecked = defaults.autoDragRatio
-                swCameraRestore.isChecked = true
-            }
+        dialog.setOnDismissListener {
+            // 업데이트 확인을 누르지 않고 닫아도 입력해 둔 토큰은 저장해 둔다
+            PresetStore.saveGithubToken(this, etGithubToken.text.toString().trim())
         }
         dialog.show()
     }
@@ -975,4 +1174,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "진단 로그를 복사하지 못했습니다.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
 }
