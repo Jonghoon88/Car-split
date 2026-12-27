@@ -6,8 +6,28 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.5.0 (왼쪽 사이드바 · 설정/타이밍 분리 · 미디어 앱 지정 · 바로가기 줄바꿈 개선)**
-- 설치 파일: GitHub Releases `v1.5.0` → `CarSplit-v1.5.0-dark.apk`
+- 버전: **v1.5.1 (메인 화면 중복 버튼 제거 · 사이드바 ADB 탭 재연결)**
+- 설치 파일: GitHub Releases `v1.5.1` → `CarSplit-v1.5.1-dark.apk`
+
+## v1.5.1 변경 — 메인 화면 중복 버튼 제거 · 사이드바 ADB 탭 재연결
+
+v1.5.0의 왼쪽 사이드바·타이밍/설정 분리·미디어 앱 지정·바로가기 줄바꿈과 v1.4.9의 배경화면·센트리 모드·오토스타트·앱 내 업데이트·순수 ADB 분할 엔진, 기존 debug 서명(RSA ADB 키 포함)은 그대로입니다. 2026-12-27 시안(`downloads/carsplit-v1.5.1-main-preview.png`) 승인대로 메인 화면의 중복 컨트롤을 정리했습니다.
+
+1. **헤더의 인라인 `+ 새 조합 추가` 버튼 제거 → 그리드 끝 「추가 카드」로 통합** (`activity_main.xml`, `MainActivity.kt`, `item_preset_add.xml`, `bg_add_preset_card.xml`)
+   - 3×2 그리드의 마지막 칸에 **`+ 새 분할 조합 추가`** 빈 카드가 항상 붙습니다(`MainLayoutPolicy.gridItemCount(presetCount) = presetCount + 1`, `addPresetCardIndex`).
+   - 조합이 5개면 추가 카드까지 6칸으로 3×2 한 화면에 딱 맞고, 조합이 6개 이상이어도 잘리거나 막히지 않고 마지막 카드로 남아 스크롤로 언제든 추가할 수 있습니다. 조합이 없을 때도 추가 카드 1칸이 바로 보입니다.
+   - 카드를 누르면 기존과 같이 `PresetEditorActivity`(새 조합 편집)가 열립니다.
+2. **상단 ADB 상태 바 제거** (`activity_main.xml`, `MainActivity.kt`)
+   - 헤더 아래의 가로 상태 바(`접근성 켜짐/꺼짐` · `ADB 인증됨` 배지 · `ADB 재연결`/`ADB 인증` · `설정 열기`/`권한 켜기` · 안내 문구)를 통째로 없앴습니다. `설정`은 이미 왼쪽 사이드바에 있습니다.
+   - 메인 콘텐츠 헤더는 `분할 조합` + 부제 `15.6인치 FHD · 3×2 프리셋 그리드`만 남겨 카드가 위쪽 여백을 더 쓰도록 했습니다(그리드 상단 간격 6→14dp).
+   - ADB 연결 중 안내(USB 디버깅 허용 팝업)는 시작할 때 토스트로 보여 주고, 사이드바 알약이 `연결 중…`으로 바뀝니다.
+3. **사이드바 하단 ADB 알약 — 탭하면 ADB 재연결** (`activity_main.xml`, `SidebarPolicy.kt`, `bg_sidebar_adb_pill_on.xml`, `bg_sidebar_adb_pill_off.xml`)
+   - 기존 점+문구 줄을 둥근 알약으로 바꾸고, 탭하면 없어진 `ADB 재연결` 버튼과 같은 `startAdbConnect()`를 바로 실행합니다.
+   - 두 줄 표시: **`ADB 인증됨` / `탭해서 재연결`**(짙은 초록 `#13291E` + `#2D6A49` 테두리 · `#4ADE80` 글자), 미인증이면 **`ADB 연결 안 됨` / `탭해서 인증`**, 연결 중에는 흐린 **`연결 중…`**.
+   - 접힘(68dp) 상태에서는 글자 줄을 숨기고 점만 가운데에 남기며, 펼침·접힘 모두 `contentDescription`(`ADB 인증됨 · 탭해서 재연결` 등)을 붙여 접근성을 유지합니다.
+4. **사이드바 `설정` 항목 정리** — `설정`은 아이콘(`⚙`) + `설정` 글자만 두고 `업데이트` 배지·문구가 없음을 레이아웃 테스트로 확인합니다.
+5. **단위 테스트** — `V151FeaturesTest` 9개 추가, 기존 테스트 갱신 포함 **총 137개 통과**(0 failures): ADB 알약 문구/접근성 설명/접힘·펼침 폭 수용, 그리드 추가 카드 위치·6개 초과 스크롤, 레이아웃 계약(중복 버튼·상태 바 제거, 알약 클릭·두 줄 힌트, `설정`에 업데이트 배지 없음), `MainActivity` 배선, 버전 1.5.1.
+6. **버전**: `versionCode 16`, `versionName "1.5.1"`.
 
 ## v1.5.0 변경 — 왼쪽 사이드바 · 설정/타이밍 분리 · 미디어 앱 지정 · 바로가기 줄바꿈 개선
 

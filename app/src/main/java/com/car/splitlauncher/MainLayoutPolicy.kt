@@ -18,6 +18,8 @@ object MainLayoutPolicy {
     const val VISIBLE_ROWS = 2
     /** 한 화면에 보이는 조합 수 (3 × 2 = 6) */
     const val COMBOS_PER_SCREEN = GRID_COLUMNS * VISIBLE_ROWS
+    /** v1.5.1 — 그리드 끝에 항상 붙는 「+ 새 분할 조합 추가」 카드 수 */
+    const val ADD_PRESET_CARD_COUNT = 1
 
     // 주요 치수 (dp) — activity_main.xml / item_preset.xml 과 동일하게 유지
     const val SCREEN_PADDING_HORIZONTAL_DP = 16
@@ -57,6 +59,17 @@ object MainLayoutPolicy {
     /** 조합이 한 화면(기본 3×2)에 모두 들어가는지. */
     fun fitsOnOneScreen(count: Int, spanCount: Int = GRID_COLUMNS, rows: Int = VISIBLE_ROWS): Boolean =
         gridRows(count, spanCount) <= rows
+
+    // -----------------------------------------------------------------
+    // v1.5.1 — 헤더의 「+ 새 조합 추가」 버튼을 없앴으므로 추가 카드는 그리드 끝에 항상 붙는다.
+    // 조합이 6개를 넘어도 마지막 카드로 남아 스크롤로 언제든 닿을 수 있다.
+    // -----------------------------------------------------------------
+    /** 그리드 전체 칸 수 = 저장된 조합 수 + 추가 카드 1칸 */
+    fun gridItemCount(presetCount: Int): Int =
+        presetCount.coerceAtLeast(0) + ADD_PRESET_CARD_COUNT
+
+    /** 추가 카드의 인덱스 (조합 바로 다음 칸) */
+    fun addPresetCardIndex(presetCount: Int): Int = presetCount.coerceAtLeast(0)
 
     /** 카드 한 장의 대략적인 높이(dp) — 3×2 배치 검증용. */
     fun estimatedCardHeightDp(): Int {

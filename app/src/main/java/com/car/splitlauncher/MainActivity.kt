@@ -41,6 +41,10 @@ class MainActivity : AppCompatActivity() {
         private const val ACCESSIBILITY_SETTINGS_FRAGMENT =
             "com.android.settings.accessibility.AccessibilitySettings"
 
+        /** v1.5.1 — 그리드 RecyclerView 뷰 타입: 일반 조합 카드 / 끝의 「+ 새 분할 조합 추가」 카드 */
+        private const val VIEW_TYPE_PRESET = 0
+        private const val VIEW_TYPE_ADD = 1
+
         /** 접근성이 숨겨진 BYD DiLink 등에서 PC(ADB)로 서비스를 켤 때 쓰는 정확한 2줄 명령 */
         const val ADB_COMMAND =
             "adb shell settings put secure enabled_accessibility_services com.car.splitlauncher/com.car.splitlauncher.SplitScreenService && adb shell settings put secure accessibility_enabled 1"
@@ -56,22 +60,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var presetGrid: RecyclerView
-    private lateinit var tvEmptyPresets: TextView
     private val presetAdapter = PresetAdapter()
-    private lateinit var tvAccessibilityStatus: TextView
-    private lateinit var tvAccessibilityHint: TextView
-    private lateinit var tvAdbBadge: TextView
-    private lateinit var btnOpenAccessibility: TextView
-    private lateinit var btnAdbConnect: TextView
-    private lateinit var statusDotContainer: FrameLayout
-    private lateinit var statusDot: View
 
     // v1.5.0 — 왼쪽 사이드바 내비게이션 레일
     private lateinit var sidebarRoot: View
     private lateinit var sidebarBrand: View
     private lateinit var sidebarBrandText: View
-    private lateinit var sidebarAdbRow: View
+    private lateinit var sidebarAdbPill: View
+    private lateinit var sidebarAdbText: View
     private lateinit var tvSidebarAdb: TextView
+    private lateinit var tvSidebarAdbHint: TextView
     private lateinit var sidebarAdbDotContainer: FrameLayout
     private lateinit var sidebarAdbDot: View
     private lateinit var btnSidebarToggle: TextView
@@ -110,14 +108,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         presetGrid = findViewById(R.id.presetGrid)
-        tvEmptyPresets = findViewById(R.id.tvEmptyPresets)
-        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
-        tvAccessibilityHint = findViewById(R.id.tvAccessibilityHint)
-        tvAdbBadge = findViewById(R.id.tvAdbBadge)
-        btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
-        btnAdbConnect = findViewById(R.id.btnAdbConnect)
-        statusDotContainer = findViewById(R.id.statusDotContainer)
-        statusDot = findViewById(R.id.statusDot)
 
         // v1.5.0 — 사이드바 상태를 먼저 읽어 콘텐츠 폭에 맞는 그리드 열 수(3열/2열)를 정한다
         sidebarCollapsed = PresetStore.isSidebarCollapsed(this)
@@ -129,12 +119,6 @@ class MainActivity : AppCompatActivity() {
         bindSidebar()
         applySidebarState(sidebarCollapsed, persist = false)
 
-        btnOpenAccessibility.setOnClickListener { openAccessibilitySettings() }
-        btnAdbConnect.setOnClickListener { startAdbConnect() }
-        findViewById<TextView>(R.id.btnAddPreset).setOnClickListener {
-            startActivity(Intent(this, PresetEditorActivity::class.java))
-        }
-
         maybeShowFirstRunGuide()
     }
 
@@ -143,10 +127,12 @@ class MainActivity : AppCompatActivity() {
         sidebarRoot = findViewById(R.id.sidebarRoot)
         sidebarBrand = findViewById(R.id.sidebarBrand)
         sidebarBrandText = findViewById(R.id.sidebarBrandText)
+        sidebarAdbPill = findViewById(R.id.sidebarAdbPill)
+        sidebarAdbText = findViewById(R.id.sidebarAdbText)
         tvSidebarAdb = findViewById(R.id.tvSidebarAdb)
+        tvSidebarAdbHint = findViewById(R.id.tvSidebarAdbHint)
         sidebarAdbDotContainer = findViewById(R.id.sidebarAdbDotContainer)
         sidebarAdbDot = findViewById(R.id.sidebarAdbDot)
-        sidebarAdbRow = sidebarAdbDotContainer.parent as View
         btnSidebarToggle = findViewById(R.id.btnSidebarToggle)
         lblSidebarFeatures = findViewById(R.id.lblSidebarFeatures)
         lblSidebarSystem = findViewById(R.id.lblSidebarSystem)
@@ -177,6 +163,8 @@ class MainActivity : AppCompatActivity() {
         }
         navTiming.setOnClickListener { showTimingDialog() }
         navSettings.setOnClickListener { showSettingsDialog() }
+        // v1.5.1 — 하단 ADB 알약을 탭하면 곧바로 ADB 재연결(상단 상태 바의 ADB 재연결 버튼을 대신한다)
+        sidebarAdbPill.setOnClickListener { startAdbConnect() }
         btnSidebarToggle.setOnClickListener {
             sidebarCollapsed = SidebarPolicy.toggleCollapsed(sidebarCollapsed)
             applySidebarState(sidebarCollapsed)
@@ -204,10 +192,10 @@ class MainActivity : AppCompatActivity() {
             else item.setPadding(dp(12), 0, dp(8), 0)
         }
         sidebarGlyphLabels.forEach { (_, label) -> label.visibility = labelVis }
-        tvSidebarAdb.visibility = labelVis
-        (sidebarAdbRow as? LinearLayout)?.gravity = itemGravity
-        if (collapsed) sidebarAdbRow.setPadding(0, 0, 0, dp(8))
-        else sidebarAdbRow.setPadding(dp(8), 0, dp(4), dp(8))
+        sidebarAdbText.visibility = labelVis
+        (sidebarAdbPill as? LinearLayout)?.gravity = itemGravity
+        if (collapsed) sidebarAdbPill.setPadding(0, dp(7), 0, dp(7))
+        else sidebarAdbPill.setPadding(dp(8), dp(7), dp(6), dp(7))
         btnSidebarToggle.text =
             if (collapsed) SidebarPolicy.toggleGlyph(true) else SidebarPolicy.toggleLabel(false)
         btnSidebarToggle.contentDescription =
@@ -231,24 +219,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 사이드바 하단 ADB 상태 점·문구 (인증됨 = 초록, 연결 안 됨 = 앰버) */
-    private fun updateSidebarAdbStatus(adbVerified: Boolean) {
+    /**
+     * 사이드바 하단 ADB 알약 상태 (v1.5.1 — 탭하면 재연결):
+     * 인증됨 = 초록 알약 · `탭해서 재연결`, 미인증 = 앰버 · `탭해서 인증`, 연결 중 = 흐린 `연결 중…`
+     */
+    private fun updateSidebarAdbStatus(adbVerified: Boolean, connecting: Boolean = adbConnecting) {
         tvSidebarAdb.text = SidebarPolicy.adbStatusLabel(adbVerified)
-        if (adbVerified) {
+        tvSidebarAdbHint.text = SidebarPolicy.adbPillHint(adbVerified, connecting)
+        sidebarAdbPill.contentDescription = SidebarPolicy.adbPillDescription(adbVerified, connecting)
+        sidebarAdbPill.isEnabled = !connecting
+        sidebarAdbPill.alpha = if (connecting) 0.65f else 1f
+        val green = ContextCompat.getColor(this, R.color.sidebar_green)
+        val dim = ContextCompat.getColor(this, R.color.sidebar_dim_text)
+        if (SidebarPolicy.adbPillVerifiedStyle(adbVerified, connecting)) {
+            sidebarAdbPill.setBackgroundResource(R.drawable.bg_sidebar_adb_pill_on)
             sidebarAdbDotContainer.setBackgroundResource(R.drawable.bg_status_chip)
             sidebarAdbDot.setBackgroundResource(R.drawable.dot_on)
-            tvSidebarAdb.setTextColor(ContextCompat.getColor(this, R.color.sidebar_green))
+            tvSidebarAdb.setTextColor(green)
+            tvSidebarAdbHint.setTextColor(green)
         } else {
+            sidebarAdbPill.setBackgroundResource(R.drawable.bg_sidebar_adb_pill_off)
             sidebarAdbDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
             sidebarAdbDot.setBackgroundResource(R.drawable.dot_warn)
-            tvSidebarAdb.setTextColor(ContextCompat.getColor(this, R.color.sidebar_dim_text))
+            tvSidebarAdb.setTextColor(dim)
+            tvSidebarAdbHint.setTextColor(dim)
         }
+    }
+
+    /** ADB 알약 상태를 현재 저장값 기준으로 갱신한다 (v1.5.1 — 상단 상태 바 제거) */
+    private fun refreshSidebarAdbPill() {
+        updateSidebarAdbStatus(PresetStore.isAdbVerified(this))
     }
 
     override fun onResume() {
         super.onResume()
-        // ADB 인증 대기 중에는(차량 허용 팝업을 기다리는 동안) 안내 문구를 덮어쓰지 않는다
-        if (!adbConnecting) refreshAccessibilityCard()
+        // ADB 인증 대기 중에는(차량 허용 팝업을 기다리는 동안) 알약 문구를 덮어쓰지 않는다
+        if (!adbConnecting) refreshSidebarAdbPill()
         renderPresets()
         updateGridColumns()
         maybeAutoRecoverAccessibility()
@@ -304,7 +310,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 autoRecoverInProgress = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (!adbConnecting) refreshAccessibilityCard()
+                if (!adbConnecting) refreshSidebarAdbPill()
                 if (quiet is AdbConnector.QuietResult.Enabled && !adbConnecting) {
                     Toast.makeText(this, "접근성 권한을 자동으로 다시 켰습니다.", Toast.LENGTH_SHORT).show()
                 }
@@ -423,10 +429,7 @@ class MainActivity : AppCompatActivity() {
     // v1.4.0 — 앱 내장 ADB 클라이언트로 루프백(127.0.0.1:5555) 인증 → 접근성 자동 활성화
     // ---------------------------------------------------------------------
 
-    private fun isAccessibilityOn(): Boolean =
-        SplitScreenService.isEnabled(this) || AdbConnector.isRecentlyEnabled()
-
-    /** `ADB 연결 및 인증` 버튼: 저장된 주소(기본 127.0.0.1:5555)로 백그라운드 연결을 시작한다. */
+    /** 사이드바 하단 ADB 알약: 저장된 주소(기본 127.0.0.1:5555)로 백그라운드 연결을 시작한다. */
     private fun startAdbConnect() {
         if (adbConnecting) return
         val endpoint = PresetStore.loadAdbEndpoint(this)
@@ -442,7 +445,7 @@ class MainActivity : AppCompatActivity() {
                 when (result) {
                     is AdbConnector.Result.Success -> handleAdbSuccess(result)
                     is AdbConnector.Result.Failure -> {
-                        refreshAccessibilityCard()
+                        refreshSidebarAdbPill()
                         showAdbFailureDialog(result)
                     }
                 }
@@ -451,35 +454,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAdbConnectingUi(endpoint: AdbConnector.Endpoint) {
-        btnAdbConnect.isEnabled = false
-        btnAdbConnect.isClickable = false
-        btnAdbConnect.alpha = 0.55f
-        btnAdbConnect.text = CompactStatusPolicy.ADB_CONNECTING
-        tvAccessibilityHint.text =
-            "차량 ADB(${endpoint.display()})에 연결하는 중… 차량 화면에 『USB 디버깅을 허용하시겠습니까?』 팝업이 뜨면 『항상 허용』을 눌러 주세요."
-        tvAccessibilityHint.visibility = View.VISIBLE
+        updateSidebarAdbStatus(PresetStore.isAdbVerified(this), connecting = true)
+        Toast.makeText(
+            this,
+            "차량 ADB(${endpoint.display()})에 연결하는 중… 화면에 『USB 디버깅을 허용하시겠습니까?』 팝업이 뜨면 『항상 허용』을 눌러 주세요.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun resetAdbButton() {
-        btnAdbConnect.isEnabled = true
-        btnAdbConnect.isClickable = true
-        btnAdbConnect.alpha = 1f
-        btnAdbConnect.text = CompactStatusPolicy.adbButtonLabel(
-            PresetStore.isAdbVerified(this),
-            connecting = false
-        )
+        updateSidebarAdbStatus(PresetStore.isAdbVerified(this), connecting = false)
     }
 
     private fun handleAdbSuccess(result: AdbConnector.Result.Success) {
         PresetStore.saveAdbEndpoint(this, result.endpoint.host, result.endpoint.port)
         PresetStore.setAdbVerified(this, true)
-        refreshAccessibilityCard()
+        refreshSidebarAdbPill()
         Toast.makeText(this, "ADB 인증 완료 · 접근성 권한을 켰습니다.", Toast.LENGTH_LONG).show()
         // v1.4.8 — 방금 인증된 ADB 로 오토스타트 자동 해제를 1회 시도
         maybeAutoEnableAutoStart()
         // 시스템 설정 반영이 조금 늦게 올 수 있어 한 번 더 새로고침
         window.decorView.postDelayed({
-            if (!isFinishing && !isDestroyed && !adbConnecting) refreshAccessibilityCard()
+            if (!isFinishing && !isDestroyed && !adbConnecting) refreshSidebarAdbPill()
         }, 700L)
     }
 
@@ -528,47 +524,11 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun refreshAccessibilityCard() {
-        val adbVerified = PresetStore.isAdbVerified(this)
-        val accessibilityOn = isAccessibilityOn()
-        tvAdbBadge.visibility = if (adbVerified) View.VISIBLE else View.GONE
-        tvAdbBadge.text = CompactStatusPolicy.ADB_BADGE
-        updateSidebarAdbStatus(adbVerified)
-
-        if (accessibilityOn) {
-            tvAccessibilityStatus.text = CompactStatusPolicy.statusLabel(true)
-            tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
-            tvAccessibilityHint.text = "CarSplit 화면 나누기 서비스가 준비되었습니다."
-            btnOpenAccessibility.text = CompactStatusPolicy.accessibilityButtonLabel(true)
-            statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot)
-            statusDot.setBackgroundResource(R.drawable.dot_on)
-        } else {
-            tvAccessibilityStatus.text = CompactStatusPolicy.statusLabel(false)
-            tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
-            tvAccessibilityHint.text = if (adbVerified) {
-                "『▶ 실행』을 누르면 저장된 ADB 키로 접근성 권한 없이 바로 2분할과 비율을 설정합니다."
-            } else {
-                "우측 『ADB 인증』을 누르면 차량 화면 팝업 한 번으로 ADB 인증을 마칠 수 있어요. ADB 인증 전에는 접근성 서비스로 ▶ 실행을 시도합니다."
-            }
-            btnOpenAccessibility.text = CompactStatusPolicy.accessibilityButtonLabel(false)
-            statusDotContainer.setBackgroundResource(R.drawable.bg_status_dot_off)
-            statusDot.setBackgroundResource(R.drawable.dot_off)
-        }
-        // 평소에는 1줄 바 유지, 접근성이 꺼졌거나 ADB 인증 대기 중일 때만 안내를 펼친다
-        tvAccessibilityHint.visibility =
-            if (CompactStatusPolicy.hintVisible(accessibilityOn, adbConnecting)) View.VISIBLE else View.GONE
-        if (!adbConnecting) {
-            btnAdbConnect.text = CompactStatusPolicy.adbButtonLabel(adbVerified, connecting = false)
-        }
-    }
-
     private fun renderPresets() {
-        val presets = PresetStore.loadPresets(this)
-        presetAdapter.submit(presets)
-        tvEmptyPresets.visibility = if (presets.isEmpty()) View.VISIBLE else View.GONE
+        presetAdapter.submit(PresetStore.loadPresets(this))
     }
 
-    /** v1.4.6 — 3열 그리드 RecyclerView 어댑터 */
+    /** v1.4.6 — 3열 그리드 RecyclerView 어댑터 (v1.5.1 — 끝 1칸은 「+ 새 분할 조합 추가」 카드) */
     private class PresetViewHolder(view: View) : RecyclerView.ViewHolder(view)
 
     private inner class PresetAdapter : RecyclerView.Adapter<PresetViewHolder>() {
@@ -580,15 +540,30 @@ class MainActivity : AppCompatActivity() {
             notifyDataSetChanged()
         }
 
-        override fun getItemCount(): Int = items.size
+        override fun getItemCount(): Int = MainLayoutPolicy.gridItemCount(items.size)
+
+        override fun getItemViewType(position: Int): Int =
+            if (position == MainLayoutPolicy.addPresetCardIndex(items.size)) VIEW_TYPE_ADD
+            else VIEW_TYPE_PRESET
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PresetViewHolder {
-            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_preset, parent, false)
+            val layoutRes = if (viewType == VIEW_TYPE_ADD) R.layout.item_preset_add
+            else R.layout.item_preset
+            val view = LayoutInflater.from(parent.context).inflate(layoutRes, parent, false)
             return PresetViewHolder(view)
         }
 
         override fun onBindViewHolder(holder: PresetViewHolder, position: Int) {
-            bindPresetCard(holder.itemView, items[position])
+            if (holder.itemViewType == VIEW_TYPE_ADD) bindAddPresetCard(holder.itemView)
+            else bindPresetCard(holder.itemView, items[position])
+        }
+    }
+
+    /** v1.5.1 — 그리드 끝 「+ 새 분할 조합 추가」 카드: 헤더 버튼 대신 편집 화면을 연다 */
+    private fun bindAddPresetCard(item: View) {
+        item.contentDescription = "새 분할 조합 추가"
+        item.setOnClickListener {
+            startActivity(Intent(this, PresetEditorActivity::class.java))
         }
     }
 
@@ -708,7 +683,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         launchFallbackWithoutAccessibility(preset)
                     }
-                    refreshAccessibilityCard()
+                    refreshSidebarAdbPill()
                 }
             }, "carsplit-adb-split").start()
             return

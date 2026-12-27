@@ -341,17 +341,17 @@ class V150FeaturesTest {
         val main = layout("activity_main.xml")
         listOf(
             "sidebarRoot", "navPresets", "navSentry", "navWallpaper", "navTiming", "navSettings",
-            "btnSidebarToggle", "sidebarAdbDot", "btnAddPreset", "presetGrid", "accessibilityCard"
+            "btnSidebarToggle", "sidebarAdbDot", "sidebarAdbPill", "presetGrid"
         ).forEach { assertTrue("사이드바/메인 id 없음: $it", main.contains("@+id/$it")) }
-        listOf("btnTiming", "btnSentry", "btnWallpaper").forEach {
-            assertFalse("상단 필 버튼이 남아 있음: $it", main.contains("@+id/$it"))
+        listOf("btnTiming", "btnSentry", "btnWallpaper", "btnAddPreset", "accessibilityCard").forEach {
+            assertFalse("v1.5.1 에서 제거된 상단 버튼/상태 바가 남아 있음: $it", main.contains("@+id/$it"))
         }
         assertTrue(main.contains("분할 조합"))
         assertTrue(main.contains("센트리 모드"))
         assertTrue(main.contains("배경화면"))
         assertTrue(main.contains("타이밍 설정"))
         assertTrue(main.contains("설정"))
-        assertTrue(main.contains("v1.5.0"))
+        assertTrue(main.contains("v1.5.1"))
     }
 
     @Test
@@ -366,12 +366,5 @@ class V150FeaturesTest {
             assertTrue(path, xml.contains("지정한 미디어 앱 자동 실행 및 재생"))
         }
         assertTrue(layout("item_preset.xml").contains("@+id/tvMediaBadge"))
-    }
-
-    @Test
-    fun buildConfigVersionIs150() {
-        val gradle = File(repoRoot(), "app/build.gradle").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode 15"))
-        assertTrue(gradle.contains("versionName \"1.5.0\""))
     }
 }

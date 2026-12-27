@@ -66,4 +66,29 @@ object SidebarPolicy {
 
     /** 사이드바 하단 ADB 상태 문구 */
     fun adbStatusLabel(verified: Boolean): String = if (verified) "ADB 인증됨" else "ADB 연결 안 됨"
+
+    // -----------------------------------------------------------------
+    // v1.5.1 — 하단 ADB 알약(탭하면 재연결). 상단 ADB 상태 바를 없애고 이 알약 하나로 합친다.
+    // -----------------------------------------------------------------
+    const val ADB_PILL_HINT_RECONNECT = "탭해서 재연결"
+    const val ADB_PILL_HINT_CONNECT = "탭해서 인증"
+    const val ADB_PILL_HINT_CONNECTING = "연결 중…"
+
+    /** ADB 알약 두 번째 줄 문구: 연결 중 → `연결 중…`, 인증됨 → `탭해서 재연결`, 미인증 → `탭해서 인증` */
+    fun adbPillHint(verified: Boolean, connecting: Boolean = false): String = when {
+        connecting -> ADB_PILL_HINT_CONNECTING
+        verified -> ADB_PILL_HINT_RECONNECT
+        else -> ADB_PILL_HINT_CONNECT
+    }
+
+    /** 접힘(68dp, 점만 보임) 상태에서도 읽히는 접근성 설명 */
+    fun adbPillDescription(verified: Boolean, connecting: Boolean = false): String = when {
+        connecting -> "ADB 연결 중"
+        verified -> "ADB 인증됨 · 탭해서 재연결"
+        else -> "ADB 연결 안 됨 · 탭해서 ADB 인증"
+    }
+
+    /** ADB 알약이 초록(인증됨) 모양인지 — 연결 중에는 흐린 모양으로 둔다 */
+    fun adbPillVerifiedStyle(verified: Boolean, connecting: Boolean = false): Boolean =
+        verified && !connecting
 }
