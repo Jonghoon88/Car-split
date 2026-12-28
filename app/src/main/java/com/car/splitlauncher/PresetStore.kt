@@ -7,7 +7,7 @@ import org.json.JSONArray
 /**
  * SharedPreferences 기반 영구 저장소.
  * - 프리셋 목록은 JSON 배열 문자열로 저장한다.
- * - 타이밍 설정은 각각의 키로 저장한다.
+ * - v1.5.2부터 타이밍 값은 최적 고정값을 쓰고, 예전 타이밍 키는 덮어쓰기만 한다.
  */
 object PresetStore {
     private const val PREFS = "car_split_prefs"
@@ -29,8 +29,7 @@ object PresetStore {
     private const val KEY_ADB_PORT = "adb_port"
     private const val KEY_ADB_VERIFIED = "adb_verified"
 
-    // v1.4.5 360 카메라 분할 자동 복귀 (스위치 기본 ON, 감시 중인 마지막 실행 프리셋)
-    private const val KEY_CAMERA_RESTORE_ENABLED = "camera_restore_enabled"
+    // v1.4.5 360 카메라 분할 자동 복귀 (v1.5.2부터 항상 ON 고정, 감시 중인 마지막 실행 프리셋)
     private const val KEY_CAMERA_RESTORE_ARMED = "camera_restore_armed"
     private const val KEY_CAMERA_RESTORE_PRESET = "camera_restore_preset"
 
@@ -150,14 +149,12 @@ object PresetStore {
     // v1.4.5 — 360 카메라 후 분할 자동 복귀
     // ---------------------------------------------------------------------
 
-    /** `360 카메라 후 분할 자동 복귀` 스위치 (기본 ON) */
-    fun isCameraRestoreEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_CAMERA_RESTORE_ENABLED, true)
-
-    fun setCameraRestoreEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_CAMERA_RESTORE_ENABLED, enabled).apply()
-        if (!enabled) disarmCameraRestore(context)
-    }
+    /**
+     * v1.5.2 — `360 카메라 후 분할 자동 복귀`는 항상 ON으로 고정한다.
+     * (v1.5.1 이하에서 스위치를 꺼 두었던 저장값이 있어도 무시한다)
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun isCameraRestoreEnabled(context: Context): Boolean = CameraRestorePolicy.ALWAYS_ON
 
     /** 마지막 실행한 프리셋 스냅샷을 저장하고 감시 상태로 표시한다 */
     fun armCameraRestore(context: Context, preset: Preset) {
@@ -206,25 +203,30 @@ object PresetStore {
         prefs(context).edit().putBoolean(KEY_SIDEBAR_COLLAPSED, collapsed).apply()
     }
 
+    /**
+     * v1.5.2 — 타이밍 값은 최적 고정값만 쓴다.
+     * v1.5.1 이하에서 사용자가 맞춘(느린 값 포함) SharedPreferences 값은 무시하고,
+     * 남아 있는 예전 키를 최적 고정값으로 한 번 덮어쓴다.
+     */
     fun loadTiming(context: Context): TimingSettings {
         val p = prefs(context)
-        val d = TimingSettings.defaults()
-        return TimingSettings(
-            delaySplitMs = TimingSettings.clampWait(p.getInt(KEY_DELAY_SPLIT, d.delaySplitMs)),
-            delaySecondAppMs = TimingSettings.clampWait(p.getInt(KEY_DELAY_SECOND_APP, d.delaySecondAppMs)),
-            delayDragMs = TimingSettings.clampWait(p.getInt(KEY_DELAY_DRAG, d.delayDragMs)),
-            dragDurationMs = TimingSettings.clampDragDuration(p.getInt(KEY_DRAG_DURATION, d.dragDurationMs)),
-            autoDragRatio = p.getBoolean(KEY_AUTO_DRAG_RATIO, d.autoDragRatio)
+        val stored = TimingSettings(
+            delaySplitMs = p.getInt(KEY_DELAY_SPLIT, TimingSettings.DEFAULT_DELAY_SPLIT_MS),
+            delaySecondAppMs = p.getInt(KEY_DELAY_SECOND_APP, TimingSettings.DEFAULT_DELAY_SECOND_APP_MS),
+            delayDragMs = p.getInt(KEY_DELAY_DRAG, TimingSettings.DEFAULT_DELAY_DRAG_MS),
+            dragDurationMs = p.getInt(KEY_DRAG_DURATION, TimingSettings.DEFAULT_DRAG_DURATION_MS),
+            autoDragRatio = p.getBoolean(KEY_AUTO_DRAG_RATIO, true)
         )
-    }
-
-    fun saveTiming(context: Context, timing: TimingSettings) {
-        prefs(context).edit()
-            .putInt(KEY_DELAY_SPLIT, TimingSettings.clampWait(timing.delaySplitMs))
-            .putInt(KEY_DELAY_SECOND_APP, TimingSettings.clampWait(timing.delaySecondAppMs))
-            .putInt(KEY_DELAY_DRAG, TimingSettings.clampWait(timing.delayDragMs))
-            .putInt(KEY_DRAG_DURATION, TimingSettings.clampDragDuration(timing.dragDurationMs))
-            .putBoolean(KEY_AUTO_DRAG_RATIO, timing.autoDragRatio)
-            .apply()
+        val fixed = TimingSettings.resolvedFrom(stored)
+        if (stored != fixed) {
+            p.edit()
+                .putInt(KEY_DELAY_SPLIT, fixed.delaySplitMs)
+                .putInt(KEY_DELAY_SECOND_APP, fixed.delaySecondAppMs)
+                .putInt(KEY_DELAY_DRAG, fixed.delayDragMs)
+                .putInt(KEY_DRAG_DURATION, fixed.dragDurationMs)
+                .putBoolean(KEY_AUTO_DRAG_RATIO, fixed.autoDragRatio)
+                .apply()
+        }
+        return fixed
     }
 }

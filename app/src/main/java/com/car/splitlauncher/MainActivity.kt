@@ -26,7 +26,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
 
@@ -78,7 +77,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navPresets: View
     private lateinit var navSentry: View
     private lateinit var navWallpaper: View
-    private lateinit var navTiming: View
     private lateinit var navSettings: View
     private lateinit var sidebarGlyphLabels: List<Pair<TextView, TextView>>
     private var sidebarCollapsed = false
@@ -139,13 +137,11 @@ class MainActivity : AppCompatActivity() {
         navPresets = findViewById(R.id.navPresets)
         navSentry = findViewById(R.id.navSentry)
         navWallpaper = findViewById(R.id.navWallpaper)
-        navTiming = findViewById(R.id.navTiming)
         navSettings = findViewById(R.id.navSettings)
         sidebarGlyphLabels = listOf(
             findViewById<TextView>(R.id.navPresetsGlyph) to findViewById(R.id.navPresetsLabel),
             findViewById<TextView>(R.id.navSentryGlyph) to findViewById(R.id.navSentryLabel),
             findViewById<TextView>(R.id.navWallpaperGlyph) to findViewById(R.id.navWallpaperLabel),
-            findViewById<TextView>(R.id.navTimingGlyph) to findViewById(R.id.navTimingLabel),
             findViewById<TextView>(R.id.navSettingsGlyph) to findViewById(R.id.navSettingsLabel)
         )
         lblSidebarFeatures.text = "기능"
@@ -161,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         navWallpaper.setOnClickListener {
             startActivity(Intent(this, WallpaperActivity::class.java))
         }
-        navTiming.setOnClickListener { showTimingDialog() }
+        // v1.5.2 — 타이밍 수치 설정 메뉴 제거: 설정은 업데이트·오토스타트·진단 로그를 담는 설정 다이얼로그 하나만 연다
         navSettings.setOnClickListener { showSettingsDialog() }
         // v1.5.1 — 하단 ADB 알약을 탭하면 곧바로 ADB 재연결(상단 상태 바의 ADB 재연결 버튼을 대신한다)
         sidebarAdbPill.setOnClickListener { startAdbConnect() }
@@ -186,7 +182,7 @@ class MainActivity : AppCompatActivity() {
         lblSidebarSystem.visibility =
             if (SidebarPolicy.sectionLabelsVisible(collapsed)) View.VISIBLE else View.GONE
         val itemGravity = if (collapsed) Gravity.CENTER else Gravity.CENTER_VERTICAL
-        listOf(navPresets, navSentry, navWallpaper, navTiming, navSettings).forEach { item ->
+        listOf(navPresets, navSentry, navWallpaper, navSettings).forEach { item ->
             (item as? LinearLayout)?.gravity = itemGravity
             if (collapsed) item.setPadding(0, 0, 0, 0)
             else item.setPadding(dp(12), 0, dp(8), 0)
@@ -795,75 +791,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------------
-    // v1.5.0 — 타이밍 설정: 대기 시간(ms) 항목 + 분할 관련 스위치 + 저장/기본값만
-    // ---------------------------------------------------------------------
-    private fun showTimingDialog() {
-        val current = PresetStore.loadTiming(this)
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_timing, null)
-        val etSplit = view.findViewById<EditText>(R.id.etDelaySplit)
-        val etSecond = view.findViewById<EditText>(R.id.etDelaySecond)
-        val etDragWait = view.findViewById<EditText>(R.id.etDelayDrag)
-        val etDragDuration = view.findViewById<EditText>(R.id.etDragDuration)
-        val swAutoDrag = view.findViewById<MaterialSwitch>(R.id.swAutoDrag)
-        val swCameraRestore = view.findViewById<MaterialSwitch>(R.id.swCameraRestore)
-
-        etSplit.setText(current.delaySplitMs.toString())
-        etSecond.setText(current.delaySecondAppMs.toString())
-        etDragWait.setText(current.delayDragMs.toString())
-        etDragDuration.setText(current.dragDurationMs.toString())
-        swAutoDrag.isChecked = current.autoDragRatio
-        swCameraRestore.isChecked = PresetStore.isCameraRestoreEnabled(this)
-
-        val dialog = AlertDialog.Builder(this, R.style.Theme_CarSplit_GlassDialog)
-            .setView(view)
-            .setPositiveButton("저장", null)
-            .setNegativeButton("취소", null)
-            .setNeutralButton("기본값", null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val split = etSplit.text.toString().trim().toIntOrNull()
-                val second = etSecond.text.toString().trim().toIntOrNull()
-                val dragWait = etDragWait.text.toString().trim().toIntOrNull()
-                val dragDuration = etDragDuration.text.toString().trim().toIntOrNull()
-                if (split == null || second == null || dragWait == null || dragDuration == null) {
-                    Toast.makeText(this, "대기 시간은 숫자로 입력해 주세요.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val settings = TimingSettings(
-                    delaySplitMs = TimingSettings.clampWait(split),
-                    delaySecondAppMs = TimingSettings.clampWait(second),
-                    delayDragMs = TimingSettings.clampWait(dragWait),
-                    dragDurationMs = TimingSettings.clampDragDuration(dragDuration),
-                    autoDragRatio = swAutoDrag.isChecked
-                )
-                PresetStore.saveTiming(this, settings)
-                // v1.4.5 — 360 카메라 후 분할 자동 복귀 스위치 (끄면 감시 서비스 즉시 중지)
-                val cameraRestore = swCameraRestore.isChecked
-                PresetStore.setCameraRestoreEnabled(this, cameraRestore)
-                if (!cameraRestore) {
-                    CameraRestoreService.stop(this)
-                }
-                Toast.makeText(this, "타이밍 설정을 저장했습니다.", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val defaults = TimingSettings.defaults()
-                etSplit.setText(defaults.delaySplitMs.toString())
-                etSecond.setText(defaults.delaySecondAppMs.toString())
-                etDragWait.setText(defaults.delayDragMs.toString())
-                etDragDuration.setText(defaults.dragDurationMs.toString())
-                swAutoDrag.isChecked = defaults.autoDragRatio
-                swCameraRestore.isChecked = true
-            }
-        }
-        dialog.show()
-    }
-
-    // ---------------------------------------------------------------------
-    // v1.5.0 — 설정 다이얼로그 (타이밍 설정에서 분리)
+    // v1.5.2 — 설정 다이얼로그
     //   앱 업데이트(AppUpdater) · 오토스타트(AutoStartManager) · 마지막 실행 진단 로그
+    //   (v1.5.1까지 있던 『타이밍 설정』 숫자 입력 다이얼로그는 제거 — TimingSettings 고정값 사용)
     // ---------------------------------------------------------------------
     private fun showSettingsDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null)
@@ -1126,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** 타이밍 설정 다이얼로그의 진단 로그를 탭했을 때 전체 로그를 클립보드로 복사한다 (v1.4.3, v1.4.8 오토스타트 진단 포함) */
+    /** 설정 다이얼로그의 진단 로그를 탭했을 때 전체 로그를 클립보드로 복사한다 (v1.4.3, v1.4.8 오토스타트 진단 포함) */
     private fun copyDiagnosticLog() {
         val split = SplitDiagnostics.load(this)
         val autostart = AutoStartManager.loadDiag(this)

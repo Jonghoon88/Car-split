@@ -59,8 +59,10 @@ class SplitAdbEngineTest {
             SplitCommands.stackModeDumpCommand()
         )
         assertEquals("am stack list", SplitCommands.AM_STACK_LIST)
-        assertEquals(12, SplitCommands.POLL_ATTEMPTS)
-        assertEquals(250L, SplitCommands.POLL_MS)
+        // v1.5.2 — 폴링 단축: 첫 40ms · 이후 80ms · 최대 18회(약 1.4초)
+        assertEquals(18, SplitCommands.POLL_ATTEMPTS)
+        assertEquals(80L, SplitCommands.POLL_MS)
+        assertEquals(40L, SplitCommands.FIRST_POLL_MS)
     }
 
     // ---------------------------------------------------------------------

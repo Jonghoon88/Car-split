@@ -6,8 +6,24 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.5.1 (메인 화면 중복 버튼 제거 · 사이드바 ADB 탭 재연결)**
-- 설치 파일: GitHub Releases `v1.5.1` → `CarSplit-v1.5.1-dark.apk`
+- 버전: **v1.5.2 (분할 실행 속도 최적화 · 타이밍 수치 설정 메뉴 제거)**
+- 설치 파일: GitHub Releases `v1.5.2` → `CarSplit-v1.5.2-dark.apk`
+
+## v1.5.2 변경 — 분할 실행 속도 최적화 · 타이밍 수치 설정 메뉴 제거
+
+v1.5.1의 사이드바·ADB 알약·3×2 그리드와 v1.4.9의 배경화면·센트리 모드·오토스타트·앱 내 업데이트·순수 ADB 분할 엔진, 기존 debug 서명(RSA ADB 키 포함)은 그대로입니다. 사용자 요청 두 가지를 반영했습니다.
+
+1. **분할 실행 속도 최적화** (`SplitCommands.kt`, `AdbConnector.kt`, `TimingSettings.kt`, `PresetStore.kt`, `CameraRestoreService.kt`)
+   - **상태 폴링 단축**: `POLL_MS` 250→**80ms**, 첫 확인은 **40ms** 뒤 바로(`FIRST_POLL_MS`, `pollDelayMs(attempt)`), `POLL_ATTEMPTS` 12→**18회** — 최대 대기 3.0초 → **약 1.4초**(`maxPollWaitMs() = 1400ms`). cold 실행·고스트 트릭·secondary 전환의 `waitForMode` 와 고스트 스택 폴링 모두 적용.
+   - **`wm size` 셸 왕복 생략**: `realScreenSize()`가 유효(>0)하면 `wm size` 명령을 아예 보내지 않고(`SplitCommands.shouldQueryWmSize` / `resolveScreenSize`), 0일 때만 폴백 조회합니다.
+   - **중복 `dumpsys` 조회 최소화**: 고스트 경로에서 다시 읽던 left 앱 taskId 는 이미 읽은 `initial.taskId` 를 재사용하고, secondary 폴백에서는 task 가 없으면 `stackModeDumpCommand` 조회를 건너뜁니다. ADB 인증 재시도 대기 `RETRY_DELAY_MS` 1s→0.5s, 360 카메라 복귀 후 불필요한 여유 900→250ms.
+   - 고스트 트릭 · `move-task` · 재시도 · `resize-docked-stack` · `input swipe` 폴백 등 안정 경로는 그대로 유지합니다.
+2. **타이밍 수치 설정 메뉴 제거** (`activity_main.xml`, `MainActivity.kt`, `SidebarPolicy.kt`, `dialog_timing.xml` 삭제)
+   - 사이드바의 **`타이밍 설정`** 메뉴와 숫자 입력 다이얼로그(`dialog_timing.xml`)를 없앴습니다. 시스템 구역에는 **`설정`** 하나만 남습니다.
+   - 사용자가 맞추던 타이밍 수치(분할화면 진입 대기 · 두 번째 앱 실행 대기 · 비율 드래그 대기 · 드래그 동작 시간)는 `TimingSettings` 상수(**300 / 350 / 250 / 180ms**, 비율 자동 드래그 ON)로 고정하고, v1.5.1 이하 SharedPreferences 에 남은 느린 값은 무시하며 고정값으로 덮어씁니다(`TimingSettings.resolvedFrom`, `PresetStore.loadTiming`). `360 카메라 후 분할 자동 복귀`도 항상 ON으로 고정합니다(`CameraRestorePolicy.ALWAYS_ON`).
+   - **유지된 필수 기능**: `설정` 다이얼로그의 **`업데이트 확인`**(GitHub Releases OTA · 다운로드/SHA-256 검증/설치), **`오토스타트 설정 열기`** · **`오토스타트 자동 해제 재시도`**, **`마지막 실행 진단 · 탭하여 복사`**, 사이드바 하단 ADB 알약(**`ADB 연결 및 인증`**), **`센트리 모드`**, **`배경화면`**, 홈 화면 바로가기, 사이드바 접기/펼치기, 유튜브뮤직 자동재생은 그대로입니다.
+3. **단위 테스트** — `V152FeaturesTest` 10개 추가, 기존 계약 테스트 갱신 포함 **총 147개 통과**(0 failures): 폴링 상수/최대 대기 시간, `wm size` 생략·폴백 판정, `AdbConnector` 배선(폴링·중복 dumpsys 제거·재시도 대기), 타이밍 고정값·예전 저장값 무시, 타이밍 수치 UI 제거, 필수 기능 유지, 버전 1.5.2.
+4. **버전**: `versionCode 17`, `versionName "1.5.2"`.
 
 ## v1.5.1 변경 — 메인 화면 중복 버튼 제거 · 사이드바 ADB 탭 재연결
 

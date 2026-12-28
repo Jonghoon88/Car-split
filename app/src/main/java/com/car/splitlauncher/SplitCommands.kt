@@ -272,9 +272,38 @@ object SplitCommands {
     // v1.4.4 — BydAutoSplit 1.2.0 순수 ADB 분할 엔진 이식 (순수 JVM 테스트 대상)
     // ---------------------------------------------------------------------
 
-    /** 상태 폴링 횟수/간격 — BydAutoSplit `SplitScreenController` 와 동일 */
-    const val POLL_ATTEMPTS = 12
-    const val POLL_MS = 250L
+    /**
+     * 상태 폴링 횟수/간격 — BydAutoSplit `SplitScreenController` 와 동일한 구조.
+     * v1.5.2 — 체감 실행 속도를 높이려고 폴링을 단축했다.
+     * 첫 확인은 40ms 뒤에 바로 하고, 이후 80ms 간격으로 최대 18회(약 1.4초)까지 확인한다.
+     * (v1.5.1: 250ms × 12회 = 최대 3.0초)
+     */
+    const val POLL_ATTEMPTS = 18
+    const val POLL_MS = 80L
+    const val FIRST_POLL_MS = 40L
+
+    /** 1-based 시도 번째의 다음 대기 시간 — 첫 시도만 40ms, 나머지는 80ms */
+    fun pollDelayMs(attempt: Int): Long = if (attempt <= 1) FIRST_POLL_MS else POLL_MS
+
+    /** 최악의 경우 총 폴링 대기 시간(ms) — 40 + 80 × 17 = 1400ms */
+    fun maxPollWaitMs(): Long =
+        FIRST_POLL_MS + POLL_MS * (POLL_ATTEMPTS - 1).coerceAtLeast(0)
+
+    /** `wm size` 명령 */
+    const val WM_SIZE_COMMAND = "wm size"
+
+    /**
+     * v1.5.2 — `WindowManager` 의 realScreenSize 가 유효(>0)하면 `wm size` 셸 왕복을 생략한다.
+     * 둘 중 하나라도 0 이하일 때만 `wm size` 로 폴백한다.
+     */
+    fun shouldQueryWmSize(realWidth: Int, realHeight: Int): Boolean =
+        realWidth <= 0 || realHeight <= 0
+
+    /** 화면 크기 결정: realScreenSize 우선, 0 일 때만 wm size 출력을 파싱한다 */
+    fun resolveScreenSize(realWidth: Int, realHeight: Int, wmOutput: String? = null): ScreenSize? {
+        if (!shouldQueryWmSize(realWidth, realHeight)) return ScreenSize(realWidth, realHeight)
+        return parseWmSize(wmOutput)
+    }
 
     /** 고스트 트릭에 쓰는 투명 액티비티 컴포넌트 */
     const val GHOST_ACTIVITY_COMPONENT =

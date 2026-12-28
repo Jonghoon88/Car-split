@@ -225,14 +225,14 @@ class V150FeaturesTest {
     }
 
     @Test
-    fun sidebarMenuRoutingSeparatesTimingAndSettings() {
+    fun sidebarMenuRoutingLeavesOnlySettingsInSystem() {
+        // v1.5.2 — 타이밍 수치 설정 메뉴가 빠져 시스템 구역에는 『설정』 하나만 남는다
         val menus = SidebarPolicy.Menu.values().toList()
         assertEquals(
             listOf(
                 SidebarPolicy.Menu.PRESETS,
                 SidebarPolicy.Menu.SENTRY,
                 SidebarPolicy.Menu.WALLPAPER,
-                SidebarPolicy.Menu.TIMING,
                 SidebarPolicy.Menu.SETTINGS
             ),
             menus
@@ -242,7 +242,7 @@ class V150FeaturesTest {
             SidebarPolicy.featureItems()
         )
         assertEquals(
-            listOf(SidebarPolicy.Menu.TIMING, SidebarPolicy.Menu.SETTINGS),
+            listOf(SidebarPolicy.Menu.SETTINGS),
             SidebarPolicy.systemItems()
         )
         assertEquals(SidebarPolicy.Destination.STAY, SidebarPolicy.destination(SidebarPolicy.Menu.PRESETS))
@@ -255,15 +255,11 @@ class V150FeaturesTest {
             SidebarPolicy.destination(SidebarPolicy.Menu.WALLPAPER)
         )
         assertEquals(
-            SidebarPolicy.Destination.TIMING_DIALOG,
-            SidebarPolicy.destination(SidebarPolicy.Menu.TIMING)
-        )
-        assertEquals(
             SidebarPolicy.Destination.SETTINGS_DIALOG,
             SidebarPolicy.destination(SidebarPolicy.Menu.SETTINGS)
         )
         assertTrue(SidebarPolicy.isActive(SidebarPolicy.Menu.PRESETS, SidebarPolicy.Menu.PRESETS))
-        assertFalse(SidebarPolicy.isActive(SidebarPolicy.Menu.TIMING, SidebarPolicy.Menu.PRESETS))
+        assertFalse(SidebarPolicy.isActive(SidebarPolicy.Menu.SETTINGS, SidebarPolicy.Menu.PRESETS))
     }
 
     @Test
@@ -305,19 +301,18 @@ class V150FeaturesTest {
         File(repoRoot(), "app/src/main/res/layout/$name").readText(Charsets.UTF_8)
 
     @Test
-    fun timingDialogContainsOnlyTimingControls() {
-        val timing = layout("dialog_timing.xml")
+    fun legacyTimingDialogIsRemovedIn152() {
+        // v1.5.2 — 숫자 입력 타이밍 설정 다이얼로그 파일 자체가 없어졌다
+        assertFalse(
+            "dialog_timing.xml 은 v1.5.2 에서 제거됨",
+            File(repoRoot(), "app/src/main/res/layout/dialog_timing.xml").exists()
+        )
+        val activity = File(repoRoot(), "app/src/main/java/com/car/splitlauncher/MainActivity.kt")
+            .readText(Charsets.UTF_8)
         listOf(
-            "etDelaySplit", "etDelaySecond", "etDelayDrag", "etDragDuration",
-            "swAutoDrag", "swCameraRestore"
-        ).forEach { assertTrue("타이밍 항목 없음: $it", timing.contains("@+id/$it")) }
-        listOf(
-            "tvCurrentVersion", "etGithubToken", "btnCheckUpdate", "tvUpdateStatus",
-            "progressUpdate", "btnDownloadInstall", "tvAutoStartBadge", "tvAutoStartStatus",
-            "tvAutoStartTip", "btnOpenBydAutostart", "btnRetryAutostart", "tvDiagLog"
-        ).forEach {
-            assertFalse("타이밍 설정에 남아 있으면 안 됨: $it", timing.contains("@+id/$it"))
-        }
+            "showTimingDialog", "dialog_timing", "etDelaySplit", "etDelaySecond",
+            "etDelayDrag", "etDragDuration", "swAutoDrag", "swCameraRestore"
+        ).forEach { assertFalse("타이밍 수치 UI 잔여물: $it", activity.contains(it)) }
     }
 
     @Test
@@ -340,18 +335,20 @@ class V150FeaturesTest {
     fun mainLayoutHasSidebarRailAndNoTopPillButtons() {
         val main = layout("activity_main.xml")
         listOf(
-            "sidebarRoot", "navPresets", "navSentry", "navWallpaper", "navTiming", "navSettings",
+            "sidebarRoot", "navPresets", "navSentry", "navWallpaper", "navSettings",
             "btnSidebarToggle", "sidebarAdbDot", "sidebarAdbPill", "presetGrid"
         ).forEach { assertTrue("사이드바/메인 id 없음: $it", main.contains("@+id/$it")) }
-        listOf("btnTiming", "btnSentry", "btnWallpaper", "btnAddPreset", "accessibilityCard").forEach {
-            assertFalse("v1.5.1 에서 제거된 상단 버튼/상태 바가 남아 있음: $it", main.contains("@+id/$it"))
+        listOf(
+            "btnTiming", "btnSentry", "btnWallpaper", "btnAddPreset", "accessibilityCard", "navTiming"
+        ).forEach {
+            assertFalse("v1.5.1~1.5.2 에서 제거된 상단 버튼/상태 바/타이밍 메뉴가 남아 있음: $it", main.contains("@+id/$it"))
         }
         assertTrue(main.contains("분할 조합"))
         assertTrue(main.contains("센트리 모드"))
         assertTrue(main.contains("배경화면"))
-        assertTrue(main.contains("타이밍 설정"))
+        assertFalse("v1.5.2 에서 타이밍 설정 메뉴 제거", main.contains("타이밍 설정"))
         assertTrue(main.contains("설정"))
-        assertTrue(main.contains("v1.5.1"))
+        assertTrue(main.contains("v1.5.2"))
     }
 
     @Test

@@ -62,8 +62,8 @@ object AdbConnector {
     private const val QUICK_CONNECT_TIMEOUT_MS = 2500
     private const val QUICK_SOCKET_TIMEOUT_MS = 5000
 
-    /** 첫 허용 직후 읽기 타임아웃이 났을 때 자동 재시도까지 기다리는 시간 */
-    private const val RETRY_DELAY_MS = 1000L
+    /** 첫 허용 직후 읽기 타임아웃이 났을 때 자동 재시도까지 기다리는 시간 (v1.5.2: 1s → 0.5s) */
+    private const val RETRY_DELAY_MS = 500L
 
     /** 이미 등록된 서비스를 잠깐 뺐다가 다시 넣을 때의 간격 (재바인딩 유도) */
     private const val REBIND_GAP_MS = 250L
@@ -174,8 +174,8 @@ object AdbConnector {
         if (first !is Result.Failure || !first.readTimedOut) return first
 
         // 2) DiLink 등에서 "허용" 직후 첫 핸드셰이크 읽기가 타임아웃되는 경우가 있어,
-        //    1초 뒤 짧은 타임아웃으로 한 번 더 접속해 이미 키가 승인됐는지 확인한다.
-        Log.i(TAG, "첫 인증 시도가 읽기 타임아웃 → 1초 뒤 짧은 타임아웃으로 자동 재시도")
+        //    0.5초 뒤 짧은 타임아웃으로 한 번 더 접속해 이미 키가 승인됐는지 확인한다.
+        Log.i(TAG, "첫 인증 시도가 읽기 타임아웃 → 0.5초 뒤 짧은 타임아웃으로 자동 재시도")
         sleepQuietly(RETRY_DELAY_MS)
         val second = enableOnce(endpoint, keyPair, QUICK_CONNECT_TIMEOUT_MS, QUICK_SOCKET_TIMEOUT_MS)
         if (second is Result.Success) return second
@@ -500,7 +500,8 @@ object AdbConnector {
         fun waitForMode(component: String, mode: Int, label: String): Boolean {
             var last = SplitCommands.TaskState()
             for (i in 1..SplitCommands.POLL_ATTEMPTS) {
-                sleepQuietly(SplitCommands.POLL_MS)
+                // v1.5.2 — 첫 확인은 40ms 뒤에 바로, 이후 80ms 간격
+                sleepQuietly(SplitCommands.pollDelayMs(i))
                 last = findTask(component)
                 if (last.taskId >= 0 && last.mode == mode) {
                     diag.add("$label poll=$i task=${last.taskId} mode=${last.mode} ✓")
@@ -512,15 +513,21 @@ object AdbConnector {
         }
 
         try {
-            // 0) 해상도 — wm size 와 realScreenSize 를 함께 읽어 진단 로그에 남긴다
-            val wmOut = shellText("wm size")
-            val wmSize = SplitCommands.parseWmSize(wmOut)
+            // 0) 해상도 — v1.5.2: realScreenSize()가 유효(>0)하면 `wm size` 셸 왕복을 생략한다 (0일 때만 폴백)
             val real = realScreenSize(app)
-            val screenW = if (real.x > 0) real.x else wmSize?.width ?: 0
-            val screenH = if (real.y > 0) real.y else wmSize?.height ?: 0
+            val wmOut = if (SplitCommands.shouldQueryWmSize(real.x, real.y)) {
+                shellText(SplitCommands.WM_SIZE_COMMAND)
+            } else null
+            val wmSize = SplitCommands.parseWmSize(wmOut)
+            val resolved = SplitCommands.resolveScreenSize(real.x, real.y, wmOut)
+            val screenW = resolved?.width ?: 0
+            val screenH = resolved?.height ?: 0
             diag.add(
                 "해상도: ${screenW}x${screenH} · wm size=" +
-                    (wmSize?.let { "${it.width}x${it.height}" } ?: "파싱 실패")
+                    when {
+                        wmOut != null -> wmSize?.let { "${it.width}x${it.height}" } ?: "파싱 실패"
+                        else -> "생략"
+                    }
             )
             diag.add(
                 "left=${preset.leftPackage} right=${preset.rightPackage} ratio=${preset.firstRatio}% vertical=${preset.vertical}"
@@ -549,8 +556,8 @@ object AdbConnector {
                 var ghostStackId = -1
                 var ghostPolls = 0
                 while (ghostStarted && ghostPolls < SplitCommands.POLL_ATTEMPTS && ghostStackId < 0) {
-                    sleepQuietly(SplitCommands.POLL_MS)
                     ghostPolls++
+                    sleepQuietly(SplitCommands.pollDelayMs(ghostPolls))
                     ghostStackId = SplitCommands.findGhostStackId(shellText(SplitCommands.ghostStackDumpCommand()))
                 }
                 if (ghostStackId < 0) {
@@ -558,10 +565,9 @@ object AdbConnector {
                     primaryOk = false
                 } else {
                     diag.add("ghost-stack=$ghostStackId ($ghostPolls polls)")
-                    val before = findTask(leftComponent)
-                    traceState("primary-before-move", before)
-                    val taskId = if (before.taskId >= 0) before.taskId else initial.taskId
-                    primaryOk = cmd("primary move-task", SplitCommands.moveTaskToStack(taskId, ghostStackId)) &&
+                    // v1.5.2 — 고스트를 띄운 뒤에도 left 앱 taskId 는 그대로라서 dumpsys 재조회를 생략한다
+                    diag.add("primary-move task=${initial.taskId}")
+                    primaryOk = cmd("primary move-task", SplitCommands.moveTaskToStack(initial.taskId, ghostStackId)) &&
                         waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-moved")
                 }
             }
@@ -574,10 +580,13 @@ object AdbConnector {
             ) && waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary")
             if (!secondaryOk) {
                 val state = findTask(rightComponent)
-                val stackId = SplitCommands.findStackIdForMode(
-                    shellText(SplitCommands.stackModeDumpCommand()),
-                    SplitCommands.WINDOWING_SPLIT_SECONDARY
-                )
+                // v1.5.2 — task 가 없으면 스택 모드 dumpsys 조회를 건너뛴다
+                val stackId = if (state.taskId >= 0) {
+                    SplitCommands.findStackIdForMode(
+                        shellText(SplitCommands.stackModeDumpCommand()),
+                        SplitCommands.WINDOWING_SPLIT_SECONDARY
+                    )
+                } else -1
                 if (state.taskId >= 0 && stackId >= 0) {
                     diag.add("move-existing task=${state.taskId} stack=$stackId")
                     secondaryOk = cmd("secondary move-task", SplitCommands.moveTaskToStack(state.taskId, stackId)) &&
@@ -1158,7 +1167,7 @@ object AdbConnector {
                     guide = listOf(
                         "다시 연결을 누른 뒤, 차량 화면에 뜨는 팝업에서 『항상 허용』을 눌러 주세요.",
                         "팝업이 다른 화면 뒤에 가려졌다면 홈·최근 앱 버튼으로 팝업을 찾아 눌러 주세요.",
-                        "『항상 허용』을 누른 직후에 이 오류가 나면, 앱이 1초 뒤 짧은 타임아웃으로 한 번 더 자동 재시도합니다(이미 승인된 키면 바로 통과)."
+                        "『항상 허용』을 누른 직후에 이 오류가 나면, 앱이 0.5초 뒤 짧은 타임아웃으로 한 번 더 자동 재시도합니다(이미 승인된 키면 바로 통과)."
                     ),
                     detail = detail
                 )

@@ -19,12 +19,11 @@ object SidebarPolicy {
         PRESETS("분할 조합", "▦"),
         SENTRY("센트리 모드", "◉"),
         WALLPAPER("배경화면", "▧"),
-        TIMING("타이밍 설정", "⏱"),
         SETTINGS("설정", "⚙")
     }
 
     /** 메뉴 항목을 눌렀을 때 여는 대상 */
-    enum class Destination { STAY, SENTRY_ACTIVITY, WALLPAPER_ACTIVITY, TIMING_DIALOG, SETTINGS_DIALOG }
+    enum class Destination { STAY, SENTRY_ACTIVITY, WALLPAPER_ACTIVITY, SETTINGS_DIALOG }
 
     fun widthDp(collapsed: Boolean): Int = if (collapsed) WIDTH_COLLAPSED_DP else WIDTH_EXPANDED_DP
 
@@ -40,18 +39,17 @@ object SidebarPolicy {
 
     fun isActive(item: Menu, selected: Menu): Boolean = item == selected
 
-    /** 타이밍 설정과 설정은 서로 다른 메뉴·다이얼로그로 분리한다 */
+    /** v1.5.2 — 타이밍 수치 설정 메뉴를 없애고 시스템에는 『설정』 하나만 남긴다 */
     fun destination(menu: Menu): Destination = when (menu) {
         Menu.PRESETS -> Destination.STAY
         Menu.SENTRY -> Destination.SENTRY_ACTIVITY
         Menu.WALLPAPER -> Destination.WALLPAPER_ACTIVITY
-        Menu.TIMING -> Destination.TIMING_DIALOG
         Menu.SETTINGS -> Destination.SETTINGS_DIALOG
     }
 
     fun featureItems(): List<Menu> = listOf(Menu.SENTRY, Menu.WALLPAPER)
 
-    fun systemItems(): List<Menu> = listOf(Menu.TIMING, Menu.SETTINGS)
+    fun systemItems(): List<Menu> = listOf(Menu.SETTINGS)
 
     /** 사이드바가 차지한 뒤 메인 콘텐츠에 남는 폭 (dp) */
     fun contentWidthDp(screenWidthDp: Int, collapsed: Boolean): Int =

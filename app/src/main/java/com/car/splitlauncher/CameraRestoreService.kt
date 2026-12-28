@@ -24,6 +24,9 @@ object CameraRestorePolicy {
 
     const val CAMERA_PACKAGE = "com.byd.avc"
 
+    /** v1.5.2 — 타이밍 설정 메뉴 제거로 360 카메라 후 분할 자동 복귀는 항상 ON */
+    const val ALWAYS_ON = true
+
     /** `scheduleWithFixedDelay(1500ms)` 감시 주기 */
     const val POLL_INTERVAL_MS = 1500L
 
@@ -154,7 +157,8 @@ class CameraRestoreStateMachine(
  *   (재시도 전 1600ms / 2600ms 대기)
  * - 성공 후 비율을 verify 하고 실패하면 `am stack resize-docked-stack` 로 재적용
  *   (800 / 1200 / 2500 / 5000ms 간격)
- * - 사용자가 `타이밍 설정` 의 `360 카메라 후 분할 자동 복귀` 스위치를 끄면 즉시 `stopSelf()`
+ * - v1.5.2부터 타이밍 설정 메뉴가 없어져 `360 카메라 후 분할 자동 복귀`는 항상 ON이다
+ *   (`PresetStore.isCameraRestoreEnabled` 가 `ALWAYS_ON` 을 돌려준다)
  *
  * 알림: 채널 `camera_restore`, id `360`, 이름 `360 카메라 분할 복귀`.
  */
@@ -254,7 +258,8 @@ class CameraRestoreService : Service() {
                 log.add("attempt=$attempt stage=before")
                 val outcome = AdbConnector.executeSplitViaAdb(app, endpoint.host, endpoint.port, preset)
                 log.add("attempt=$attempt engine=${outcome.ok}")
-                if (!sleepIfEnabled(900L)) break
+                // v1.5.2 — 엔진이 이미 분할 모드 전환을 폴링했으므로 안정화 여유만 짧게 둔다 (900 → 250ms)
+                if (!sleepIfEnabled(250L)) break
                 val active = outcome.ok || isSplitActive(endpoint, preset)
                 log.add("attempt=$attempt splitActive=$active")
                 if (active) {

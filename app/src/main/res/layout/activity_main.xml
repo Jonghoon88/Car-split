@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  v1.5.1 — 중복 버튼 제거 · 사이드바 하단 ADB 알약(탭하면 재연결).
+  v1.5.2 — 타이밍 수치 설정 메뉴 제거 · 사이드바 하단 ADB 알약(탭하면 재연결).
   - 왼쪽: 사이드바(펼침 196dp / 접힘 68dp, 상태는 SharedPreferences 에 저장)
   - 오른쪽: 헤더(분할 조합 · 15.6인치 FHD · 3×2 프리셋 그리드) · 3×2 조합 그리드(+ 새 분할 조합 추가 카드는 그리드 끝)
+  - v1.5.2 제거: 사이드바 『타이밍 수치 입력』 메뉴(다이얼로그) — 타이밍 값은 최적 고정값 사용
   - v1.5.1 제거: 헤더의 인라인 「+ 새 조합 추가」 버튼과 상단 ADB 상태 바(ADB 재연결 · 설정 열기)
   - Pickle Matte Dark: #0D0F12 BG · #16181D surface · #23262E border · #F3F4F6 active
 -->
@@ -71,7 +72,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:singleLine="true"
-                    android:text="v1.5.1"
+                    android:text="v1.5.2"
                     android:textColor="@color/sidebar_dim_text"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -216,44 +217,11 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <LinearLayout
-            android:id="@+id/navTiming"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:background="@drawable/bg_sidebar_item"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="8dp">
-
-            <TextView
-                android:id="@+id/navTimingGlyph"
-                android:layout_width="26dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="⏱"
-                android:textColor="@color/sidebar_item_text"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/navTimingLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:singleLine="true"
-                android:text="타이밍 설정"
-                android:textColor="@color/sidebar_item_text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
+        <!-- v1.5.2 — 시스템: 타이밍 수치 설정 메뉴 제거, 『설정』 하나만 남긴다 (업데이트·오토스타트·진단은 설정 안에) -->
         <LinearLayout
             android:id="@+id/navSettings"
             android:layout_width="match_parent"
             android:layout_height="46dp"
-            android:layout_marginTop="2dp"
             android:background="@drawable/bg_sidebar_item"
             android:clickable="true"
             android:focusable="true"
