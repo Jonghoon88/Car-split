@@ -225,7 +225,7 @@ class V152FeaturesTest {
         }
         assertFalse("타이밍 설정 문구가 남아 있음", main.contains("타이밍 설정"))
         assertTrue(main.contains("@+id/navSettings"))
-        assertTrue(main.contains("android:text=\"v1.5.3\""))
+        assertTrue(main.contains("android:text=\"v1.5.4\""))
 
         val activity = source("MainActivity.kt")
         listOf(
@@ -301,8 +301,8 @@ class V152FeaturesTest {
     @Test
     fun buildVersionAndFooterAre152() {
         val gradle = File(repoRoot(), "app/build.gradle").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode 18"))
-        assertTrue(gradle.contains("versionName \"1.5.3\""))
-        assertTrue(layout("dialog_settings.xml").contains("CarSplit v1.5.3 (build 18)"))
+        assertTrue(gradle.contains("versionCode 19"))
+        assertTrue(gradle.contains("versionName \"1.5.4\""))
+        assertTrue(layout("dialog_settings.xml").contains("CarSplit v1.5.4 (build 19)"))
     }
 }

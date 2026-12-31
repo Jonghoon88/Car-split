@@ -305,8 +305,9 @@ class V153FeaturesTest {
         assertTrue(connector.contains("waitForPaneDocked("))
 
         // 빠진 쪽만 move-task / am start 로 재투입 (양쪽 모두)
+        // v1.5.4 — 왼쪽 재투입은 mode=4 고착까지 처리하는 승격 함수(promoteLeftFromSecondary)를 탄다
         listOf(
-            "reinject-left move-task",
+            "promoteLeftFromSecondary(",
             "left reinject primary",
             "reinject-right move-task",
             "right reinject secondary",
@@ -368,9 +369,9 @@ class V153FeaturesTest {
     @Test
     fun buildVersionIs153() {
         val gradle = File(repoRoot(), "app/build.gradle").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode 18"))
-        assertTrue(gradle.contains("versionName \"1.5.3\""))
-        assertTrue(layout("activity_main.xml").contains("android:text=\"v1.5.3\""))
-        assertTrue(layout("dialog_settings.xml").contains("CarSplit v1.5.3 (build 18)"))
+        assertTrue(gradle.contains("versionCode 19"))
+        assertTrue(gradle.contains("versionName \"1.5.4\""))
+        assertTrue(layout("activity_main.xml").contains("android:text=\"v1.5.4\""))
+        assertTrue(layout("dialog_settings.xml").contains("CarSplit v1.5.4 (build 19)"))
     }
 }

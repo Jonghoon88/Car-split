@@ -439,6 +439,13 @@ object AdbConnector {
      *     한쪽이 빠졌거나 왼쪽 자리에 BYD 분할 선택창이 남아 있으면 빠진 쪽만 move-task/am start 로
      *     다시 투입한다(최대 MAX_REINJECT_RETRIES 회).
      *
+     * v1.5.4 — 왼쪽 앱이 이전 분할의 오른쪽(`mode=4`, split-screen-secondary)에 남아 있는 실차 상태 대응:
+     *   - 초기 task 가 mode=4 면 `am start --windowingMode 3` 으로는 옮겨지지 않으므로(이미 살아 있는 task 는
+     *     ActivityStarter 가 LAUNCH_ADJACENT 없이 현재 스택만 앞으로 가져온다) 실제 primary 스택(없으면 고스트로 생성)으로
+     *     `am stack move-task` 로 승격하고, 안 되면 전체화면으로 잠깐 뺐다가 다시 primary 로 재진입한다
+     *     (am force-stop 은 쓰지 않아 내비 길안내를 유지한다).
+     *   - 왼쪽이 primary 로 확인되기 전에는 오른쪽 앱을 도킹하지 않고, 검증·재투입에서도 mode=4 고착은 승격 경로를 탄다.
+     *
      * 블로킹 호출(수 초 ~ 수십 초)이므로 작업 스레드에서 불러야 한다.
      */
     fun executeSplitViaAdb(context: Context, host: String, port: Int, preset: Preset): SplitOutcome {
@@ -569,6 +576,173 @@ object AdbConnector {
             return last
         }
 
+        // -----------------------------------------------------------------
+        // v1.5.4 — mode=4(오른쪽) 고착 왼쪽 앱을 primary 로 승격
+        // -----------------------------------------------------------------
+
+        /** 대상 task 의 mode 가 excludedMode 가 아닐 때까지 폴링한다 (전체화면 경유 확인용) */
+        fun waitForModeNot(
+            component: String,
+            excludedMode: Int,
+            label: String,
+            attempts: Int = SplitCommands.POLL_ATTEMPTS
+        ): Boolean {
+            var last = SplitCommands.TaskState()
+            for (i in 1..attempts) {
+                sleepQuietly(SplitCommands.pollDelayMs(i))
+                last = findTask(component)
+                if (last.taskId >= 0 && last.mode != excludedMode) {
+                    diag.add("$label poll=$i task=${last.taskId} mode=${last.mode} ✓")
+                    return true
+                }
+            }
+            diag.add("$label 실패 task=${last.taskId} mode=${last.mode} ($attempts 회 폴링)")
+            return false
+        }
+
+        /** 실제 split-screen-primary 스택 id (없으면 -1) */
+        fun currentPrimaryStackId(): Int = SplitCommands.findStackIdForMode(
+            shellText(SplitCommands.stackModeDumpCommand()),
+            SplitCommands.WINDOWING_SPLIT_PRIMARY
+        )
+
+        /**
+         * 투명 고스트(SplitGhostActivity)를 분할 primary(mode 3)로 띄워 primary 스택을 만들고 그 스택 id 를 돌려준다.
+         * (primary 스택이 이미 있으면 고스트는 그 스택 위에 올라간다)
+         */
+        fun ensureGhostPrimaryStack(label: String): Int {
+            val ghostStarted = cmd("$label ghost start", SplitCommands.launchGhost())
+            if (!ghostStarted) return -1
+            var ghostStackId = -1
+            var ghostPolls = 0
+            while (ghostPolls < SplitCommands.DOCK_CONFIRM_ATTEMPTS && ghostStackId < 0) {
+                ghostPolls++
+                sleepQuietly(SplitCommands.pollDelayMs(ghostPolls))
+                ghostStackId = SplitCommands.findGhostStackId(shellText(SplitCommands.ghostStackDumpCommand()))
+            }
+            if (ghostStackId < 0) {
+                diag.add("$label ghost-stack=missing ($ghostPolls polls)")
+            } else {
+                diag.add("$label ghost-stack=$ghostStackId ($ghostPolls polls)")
+            }
+            return ghostStackId
+        }
+
+        /**
+         * v1.5.4 — 왼쪽 앱 task 가 아직 primary(mode 3)가 아닐 때(특히 이전 분할의 오른쪽 = mode 4 에 남아 있을 때)
+         * primary 스택으로 승격한다. 내비게이션 길안내를 유지해야 하므로 am force-stop 은 절대 쓰지 않는다.
+         *
+         *   1) 실제 primary 스택(없으면 고스트로 생성)으로 `am stack move-task <taskId> <primaryStackId> true`.
+         *      `am start --windowingMode 3` 만으로는 이미 살아 있는 task 가 mode 4 에서 mode 3 으로 옮겨지지 않는다
+         *      (ActivityStarter 가 LAUNCH_ADJACENT 없이는 현재 스택만 앞으로 가져온다).
+         *   2) 그래도 mode 3 이 아니면 전체화면 스택으로 잠깐 뺐다가(없으면 `--windowingMode 1`) 다시 primary 로 넣는다.
+         *   3) 마지막으로 LAUNCH_ADJACENT 를 붙여 `--windowingMode 3` 재요청.
+         *
+         * @return 왼쪽 task 가 primary(mode 3)로 승격됐으면 true
+         */
+        fun promoteLeftFromSecondary(label: String): Boolean {
+            var state = findTask(leftComponent)
+            traceState("$label-state", state)
+            if (state.taskId < 0) return false
+            if (state.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) return true
+
+            // 1) primary 스택으로 직접 이동 — primary 스택이 없으면 고스트로 먼저 만든다
+            var primaryStackId = currentPrimaryStackId()
+            if (primaryStackId >= 0) {
+                diag.add("$label primary-stack=$primaryStackId")
+            } else {
+                diag.add("$label primary-stack=missing → ghost")
+                primaryStackId = ensureGhostPrimaryStack(label)
+            }
+            if (primaryStackId >= 0) {
+                cmd("$label move-task", SplitCommands.moveTaskToStack(state.taskId, primaryStackId))
+                if (waitForMode(
+                        leftComponent,
+                        SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                        "$label-moved",
+                        SplitCommands.COLD_POLL_ATTEMPTS
+                    )
+                ) {
+                    return true
+                }
+                state = findTask(leftComponent)
+                traceState("$label-after-move", state)
+                if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_PRIMARY) {
+                    diag.add("$label move-task retry task=${state.taskId} stack=$primaryStackId")
+                    cmd("$label move-task retry", SplitCommands.moveTaskToStack(state.taskId, primaryStackId))
+                    if (waitForMode(
+                            leftComponent,
+                            SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                            "$label-moved-retry",
+                            SplitCommands.DOCK_CONFIRM_ATTEMPTS
+                        )
+                    ) {
+                        return true
+                    }
+                }
+            }
+
+            // 2) 전체화면으로 잠깐 뺐다가 다시 primary 로 재진입 (force-stop 금지 — 내비 길안내 유지)
+            state = findTask(leftComponent)
+            traceState("$label-before-fullscreen", state)
+            if (state.taskId < 0) return false
+            val fullscreenStackId = SplitCommands.findFullscreenStackId(
+                shellText(SplitCommands.stackModeDumpCommand())
+            )
+            if (fullscreenStackId >= 0) {
+                diag.add("$label fullscreen-stack=$fullscreenStackId task=${state.taskId}")
+                cmd("$label fullscreen move-task", SplitCommands.moveTaskToStack(state.taskId, fullscreenStackId))
+            } else {
+                diag.add("$label fullscreen-stack=missing — --windowingMode 1 시도")
+                cmd("$label fullscreen start", SplitCommands.launchInFullscreen(leftComponent))
+            }
+            if (!waitForModeNot(
+                    leftComponent,
+                    SplitCommands.WINDOWING_SPLIT_SECONDARY,
+                    "$label-fullscreen",
+                    SplitCommands.DOCK_CONFIRM_ATTEMPTS
+                )
+            ) {
+                diag.add("$label fullscreen-detour 실패 — 아직 mode=4")
+                return false
+            }
+
+            state = findTask(leftComponent)
+            traceState("$label-after-fullscreen", state)
+            if (state.taskId < 0) return false
+            if (state.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) return true
+
+            var reenterStackId = currentPrimaryStackId()
+            if (reenterStackId < 0) {
+                diag.add("$label reenter primary-stack=missing → ghost")
+                reenterStackId = ensureGhostPrimaryStack("$label-reenter")
+            }
+            if (reenterStackId >= 0) {
+                diag.add("$label reenter move-task task=${state.taskId} stack=$reenterStackId")
+                cmd("$label reenter move-task", SplitCommands.moveTaskToStack(state.taskId, reenterStackId))
+                if (waitForMode(
+                        leftComponent,
+                        SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                        "$label-reentered",
+                        SplitCommands.COLD_POLL_ATTEMPTS
+                    )
+                ) {
+                    return true
+                }
+            }
+            diag.add("$label reenter adjacent start mode=3")
+            cmd(
+                "$label reenter adjacent",
+                SplitCommands.relaunchAdjacentInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY)
+            )
+            return waitForMode(
+                leftComponent,
+                SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                "$label-reentered-adjacent",
+                SplitCommands.DOCK_CONFIRM_ATTEMPTS
+            )
+        }
+
         try {
             // 0) 해상도 — v1.5.2: realScreenSize()가 유효(>0)하면 `wm size` 셸 왕복을 생략한다 (0일 때만 폴백)
             val real = realScreenSize(app)
@@ -617,6 +791,12 @@ object AdbConnector {
             } else if (initial.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) {
                 diag.add("primary-already-split task=${initial.taskId}")
                 primaryOk = true
+            } else if (SplitCommands.stuckInSecondary(initial)) {
+                // v1.5.4 — 왼쪽 앱이 이전 분할의 오른쪽(split-screen-secondary, mode=4)에 남아 있는 경우.
+                // `am start --windowingMode 3` 은 이미 살아 있는 task 를 secondary 에서 primary 로 옮기지 못한다.
+                // 실제 primary 스택으로 move-task 로 승격하고, 안 되면 전체화면 경유로 재진입한다.
+                diag.add("primary-stuck-secondary task=${initial.taskId} mode=${initial.mode}")
+                primaryOk = promoteLeftFromSecondary("primary-promote")
             } else {
                 // 이미 전체화면 등으로 떠 있는 task → 고스트 트릭
                 val ghostStarted = cmd("ghost start", SplitCommands.launchGhost())
@@ -650,6 +830,37 @@ object AdbConnector {
             var stacks = waitForPaneDocked("left", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "primary-dock")
             primaryOk = SplitCommands.leftPaneDocked(stacks, leftPackage)
             diag.add("primary dock 확인: $primaryOk ${describeStacks(stacks)}")
+
+            // 1.6) v1.5.4 — 왼쪽이 아직 primary 로 확인되지 않았는데 task 덤프상 오른쪽(mode=4)에 고착돼 있으면
+            //      승격을 한 번 더 시도한다. 그래도 primary 가 아니면 오른쪽 앱을 넣지 않고 끝낸다
+            //      (왼쪽 자리에 BYD 선택창만 남고 오른쪽에 앱 하나만 도킹되는 반쪽 상태 방지).
+            if (!primaryOk) {
+                val recheck = findTask(leftComponent)
+                traceState("primary-recheck", recheck)
+                if (recheck.taskId >= 0 && recheck.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) {
+                    // 도킹 스택 파싱에는 안 잡혔지만 task 덤프상 primary(mode=3) — primary 로 인정 (mode=4 는 인정하지 않는다)
+                    diag.add("primary-recheck: task 덤프 mode=3 — primary 인정 task=${recheck.taskId}")
+                    primaryOk = true
+                } else if (SplitCommands.stuckInSecondary(recheck)) {
+                    diag.add("primary-recheck: left mode=4 고착 — 승격 재시도")
+                    promoteLeftFromSecondary("primary-recheck")
+                    stacks = waitForPaneDocked("left", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "primary-recheck-dock")
+                    primaryOk = SplitCommands.leftPaneDocked(stacks, leftPackage)
+                    if (!primaryOk) {
+                        val after = findTask(leftComponent)
+                        traceState("primary-recheck-after", after)
+                        primaryOk = after.taskId >= 0 && after.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY
+                    }
+                    diag.add("primary-recheck 결과: $primaryOk ${describeStacks(stacks)}")
+                    if (!primaryOk) {
+                        diag.add("primary-unresolved: left 가 mode=4 에 고착 — 오른쪽 앱 투입 중단")
+                        saveDiag()
+                        Log.w(TAG, "ADB 2분할 중단 — 왼쪽이 split-screen-secondary 에 고착\n" + steps.joinToString("\n"))
+                        return SplitOutcome(false, endpoint, "none", steps)
+                    }
+                }
+            }
+            diag.add("primary 최종: $primaryOk")
 
             // 2) 오른쪽/아래 앱 → 분할 secondary(mode 4)
             var secondaryOk = cmd(
@@ -717,22 +928,31 @@ object AdbConnector {
                             "chooser=${stacks.primaryChooser} chooserOnTop=${stacks.primaryChooserOnTop}"
                     )
                     val state = findTask(leftComponent)
-                    val primaryStackId = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_PRIMARY) {
-                        SplitCommands.findStackIdForMode(
-                            shellText(SplitCommands.stackModeDumpCommand()),
-                            SplitCommands.WINDOWING_SPLIT_PRIMARY
-                        )
-                    } else -1
-                    val moved = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_PRIMARY && primaryStackId >= 0) {
-                        diag.add("reinject-left move-task task=${state.taskId} stack=$primaryStackId (mode=${state.mode})")
-                        cmd("left reinject move-task", SplitCommands.moveTaskToStack(state.taskId, primaryStackId))
-                    } else false
-                    if (!moved) {
+                    traceState("reinject-left-state", state)
+                    if (SplitCommands.stuckInSecondary(state)) {
+                        // v1.5.4 — mode=4(오른쪽) 고착: `am start --windowingMode 3` 반복으로는 옮겨지지 않는다.
+                        // move-task · 전체화면 경유 승격 경로를 탄다.
+                        diag.add("reinject-left promote (task=${state.taskId} mode=${state.mode})")
+                        promoteLeftFromSecondary("reinject-left-$reinjectRound")
+                    } else if (state.taskId >= 0 && state.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) {
+                        // 이미 primary(mode=3)인데 선택창이 위를 가리거나 스택 파싱이 어긋난 경우 — 같은 스택으로 다시 요청
                         diag.add("reinject-left am start (task=${state.taskId} mode=${state.mode})")
                         cmd(
                             "left reinject primary",
                             SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY)
                         )
+                    } else {
+                        // 전체화면 등 다른 스택에 있거나 task 가 없음 — 승격(없으면 고스트로 primary 생성·콜드 스타트)
+                        if (state.taskId >= 0) {
+                            diag.add("reinject-left promote (task=${state.taskId} mode=${state.mode})")
+                            promoteLeftFromSecondary("reinject-left-$reinjectRound")
+                        } else {
+                            diag.add("reinject-left cold start")
+                            cmd(
+                                "left reinject primary",
+                                SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY)
+                            )
+                        }
                     }
                     stacks = waitForPaneDocked("left", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "reinject-left-$reinjectRound")
                 }

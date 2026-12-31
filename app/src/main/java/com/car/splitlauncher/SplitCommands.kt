@@ -18,6 +18,12 @@ object SplitCommands {
     const val WINDOWING_SPLIT_PRIMARY = 3
     const val WINDOWING_SPLIT_SECONDARY = 4
 
+    /** v1.5.4 — 전체화면 (mode=1) */
+    const val WINDOWING_FULLSCREEN = 1
+
+    /** v1.5.4 — `modeFromLine()` 이 전체화면(fullscreen)에 돌려주는 값 */
+    const val WINDOWING_MODE_FULLSCREEN_STATE = -1
+
     /** FLAG_ACTIVITY_NEW_TASK */
     const val FLAG_NEW_TASK = "0x10000000"
 
@@ -479,6 +485,18 @@ object SplitCommands {
     /** `dumpsys activity activities` 에서 읽은 앱 task 의 id 와 분할 모드(3/4, 전체화면=-1) */
     data class TaskState(val taskId: Int = -1, val mode: Int = -1)
 
+    /**
+     * v1.5.4 — 앱 task 가 split-screen-secondary(오른쪽, mode=4)에 남아 있는지.
+     * 실차 진단(`primary-initial task=18 mode=4`)처럼 왼쪽 앱이 이전 분할의 오른쪽에 남아 있으면
+     * `am start --windowingMode 3` 으로는 primary 로 옮겨지지 않아 승격(move-task/전체화면 경유)이 필요하다.
+     */
+    fun stuckInSecondary(state: TaskState): Boolean =
+        state.taskId >= 0 && state.mode == WINDOWING_SPLIT_SECONDARY
+
+    /** v1.5.4 — 앱 task 가 primary(mode=3)가 아니라 승격이 필요한 상태인지 (mode=4 또는 전체화면 등) */
+    fun needsPrimaryPromotion(state: TaskState): Boolean =
+        state.taskId >= 0 && state.mode != WINDOWING_SPLIT_PRIMARY
+
     /** `am stack list` 에서 읽은 분할 스택 두 개의 bounds */
     data class StackBounds(val primary: Bounds? = null, val secondary: Bounds? = null)
 
@@ -508,6 +526,23 @@ object SplitCommands {
      */
     fun launchInWindowingMode(component: String, mode: Int): String =
         "am start --user 0 --windowingMode $mode -n ${quote(component)}"
+
+    /**
+     * v1.5.4 — 전체화면(mode=1)으로 잠깐 빼기.
+     * 분할 세션이 살아 있으면 시스템이 fullscreen 요청을 secondary 로 보정할 수 있어서,
+     * 실제 전체화면 이동은 `am stack move-task <taskId> <전체화면 스택 id> true` 를 먼저 쓴다.
+     */
+    fun launchInFullscreen(component: String): String =
+        launchInWindowingMode(component, WINDOWING_FULLSCREEN)
+
+    /**
+     * v1.5.4 — 이미 떠 있는 task 를 LAUNCH_ADJACENT 와 함께 다시 요청해 분할 스택으로 재배치한다.
+     * Android 10 `ActivityStarter.setTargetStackAndMoveToFrontIfNeeded()` 는 LAUNCH_ADJACENT 가 없으면
+     * `--windowingMode 3` 이어도 기존 task 를 다른 스택으로 옮기지 않고 "bringToFrontInsteadOfAdjacentLaunch" 로
+     * 현재 스택만 앞으로 가져온다. LAUNCH_ADJACENT 가 있으면 `launchToSide` 로 reparent 한다.
+     */
+    fun relaunchAdjacentInWindowingMode(component: String, mode: Int): String =
+        "am start --user 0 --windowingMode $mode -f $FLAG_NEW_TASK_ADJACENT -n ${quote(component)}"
 
     /** 고스트 트릭: 투명 액티비티를 분할 primary(mode 3)로 띄워 빈 분할 스택을 만든다 */
     fun launchGhost(): String =
@@ -680,11 +715,54 @@ object SplitCommands {
         for (raw in output.lines()) {
             val line = raw.trim()
             if (line.isEmpty()) continue
-            val sid = extractStackId(line)
+            val sid = stackIdFromHeader(line)
             if (sid >= 0) stackId = sid
             if (stackId >= 0 && modeFromLine(line) == mode) return stackId
         }
         return -1
+    }
+
+    private val STACK_ID_EQ = Regex("""\bstackId=(\d+)""")
+
+    /**
+     * 스택 헤더 줄 (`Stack #7: ...` 또는 `ActivityStack{4f2a stackId=7 ...}`) 에서 스택 id 를 읽는다.
+     * v1.5.4 — ActivityStack{...} 형식은 `#N` 이 없고 `stackId=N` 으로 적히므로 둘 다 지원한다.
+     */
+    fun stackIdFromHeader(line: String): Int {
+        val direct = extractStackId(line)
+        if (direct >= 0) return direct
+        if (line.contains("ActivityStack")) {
+            STACK_ID_EQ.find(line)?.let { m -> return m.groupValues[1].toIntOrNull() ?: -1 }
+        }
+        return -1
+    }
+
+    /**
+     * v1.5.4 — **standard 타입** 전체화면(mode=fullscreen) 스택 id 를 찾는다. 홈 스택(`type=home`)은 건너뛴다.
+     * split-screen-secondary 에 고착된 왼쪽 앱을 전체화면으로 잠깐 뺐다가 다시 primary 로 재진입할 때 쓴다.
+     * `dumpsys activity activities | grep -E 'Stack #|ActivityStack|mWindowingMode='` 출력을 받는다.
+     */
+    fun findFullscreenStackId(output: String?): Int {
+        if (output.isNullOrBlank()) return -1
+        var stackId = -1
+        var standardType = false
+        var candidate = -1
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val sid = stackIdFromHeader(line)
+            if (sid >= 0) {
+                if (candidate >= 0) return candidate
+                stackId = sid
+                standardType = !line.contains("type=") ||
+                    line.contains("type=standard") || line.contains("type=undefined")
+                if (standardType && modeFromLine(line) == WINDOWING_MODE_FULLSCREEN_STATE) candidate = stackId
+                continue
+            }
+            if (stackId < 0 || candidate >= 0) continue
+            if (standardType && modeFromLine(line) == WINDOWING_MODE_FULLSCREEN_STATE) candidate = stackId
+        }
+        return candidate
     }
 
     private val STACK_ID_PREFIX = "Stack id="

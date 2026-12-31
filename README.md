@@ -6,8 +6,21 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.5.3 (분할 자동진입 누락 수정 — 도킹 스택 검증 · 빠진 쪽 재투입)**
-- 설치 파일: GitHub Releases `v1.5.3` → `CarSplit-v1.5.3-dark.apk`
+- 버전: **v1.5.4 (mode=4 왼쪽 앱 고착 수정 — primary 승격 · 전체화면 경유 재진입)**
+- 설치 파일: GitHub Releases `v1.5.4` → `CarSplit-v1.5.4-dark.apk`
+
+## v1.5.4 변경 — mode=4 왼쪽 앱 고착 수정 (primary 승격 · 전체화면 경유 재진입)
+
+v1.5.3의 도킹 스택 검증·빠진 쪽 재투입, v1.5.2의 빠른 폴링(첫 40ms → 80ms)·타이밍 수치 메뉴 제거·사이드바·3×2 그리드·배경화면·센트리 모드·오토스타트·앱 내 업데이트·홈 화면 바로가기·미디어 자동재생과 기존 debug 서명(RSA ADB 키 포함)은 그대로입니다. **UI는 바꾸지 않았습니다.**
+
+실차 진단 `primary-initial task=18 mode=4` — 왼쪽 앱(네이버지도)이 이전 분할의 오른쪽(`split-screen-secondary`, mode=4)에 남아 있어 왼쪽 자리에 BYD 기본 선택창만 뜨고 오른쪽에 `YT Music`만 도킹되던 버그를 고쳤습니다.
+
+1. **원인** — Android 10 `ActivityStarter.setTargetStackAndMoveToFrontIfNeeded()` 는 `am start --user 0 --windowingMode 3 -n '<left>'` 로 이미 살아 있는 task 를 옮길 때, `FLAG_ACTIVITY_LAUNCH_ADJACENT` 가 없으면 다른 스택으로 reparent 하지 않고 `bringToFrontInsteadOfAdjacentLaunch` 로 현재 스택만 앞으로 가져옵니다. 그래서 mode=4 에 남은 왼쪽 task 는 `--windowingMode 3` 으로 primary 에 들어가지 못했고, v1.5.3 의 `primary-dock` 확인이 실패해도 그대로 두 번째 앱을 도킹해 왼쪽 선택창 + 오른쪽 앱 상태가 남았습니다(v1.5.3 `reinject-left` 도 같은 `am start --windowingMode 3` 폴백에 의존).
+2. **mode=4 고착 감지** (`SplitCommands.stuckInSecondary` / `needsPrimaryPromotion`) — `primary-initial` task 상태가 `mode=4` 면 전체화면 고스트 경로 대신 전용 승격 경로로 진입합니다.
+3. **primary 승격** (`AdbConnector.promoteLeftFromSecondary`) — ① `dumpsys` 에서 실제 `split-screen-primary` 스택 id 를 찾아(없으면 `SplitGhostActivity` 로 먼저 생성) `am stack move-task <taskId> <primaryStackId> true` → `waitForMode(..., 3)` → 실패 시 `move-task` 재시도 ② 그래도 mode 3 이 아니면 **전체화면 스택**(`findFullscreenStackId`, 홈 스택 제외)으로 `am stack move-task` 로 잠깐 뺐다가(전체화면 스택이 없으면 `--windowingMode 1`) 다시 primary(또는 고스트 스택)로 재진입 ③ 마지막으로 `FLAG_ACTIVITY_LAUNCH_ADJACENT`(`-f 0x10001000`)를 붙여 `--windowingMode 3` 재요청. **어느 경로에서도 `am force-stop` 은 쓰지 않아 네이버지도 길안내가 유지됩니다.**
+4. **왼쪽 확인 전 오른쪽 앱 투입 금지** — `primary-dock` 확인이 실패하면 task 덤프를 재확인(도킹 스택 파싱에 안 잡혀도 `mode=3` 이면 인정, `mode=4` 는 절대 인정하지 않음)하고 mode=4 면 승격을 한 번 더 시도합니다. 그래도 primary 가 아니면 오른쪽 앱을 도킹하지 않고 `primary-unresolved` 로 실패를 반환합니다. 검증 뒤 `reinject-left` 도 mode=4 고착이면 승격 경로(`promoteLeftFromSecondary`)를 탑니다.
+5. **단위 테스트** — `V154FeaturesTest` 16개 추가 포함 **총 176개 통과**(0 failures): 실차 `primary-initial task=18 mode=4` 재현 덤프, `stuckInSecondary`/`needsPrimaryPromotion` 판정, `launchInFullscreen`·`relaunchAdjacentInWindowingMode` 명령, `findFullscreenStackId`(홈 스택 제외·`ActivityStack{... stackId=}` 형식), left secondary→승격→도킹 판정, `AdbConnector` 승격 배선 순서(primary 스택 move-task → 고스트 → move-task 재시도 → 전체화면 경유 → 재진입) 및 force-stop 금지, 왼쪽 고착 시 오른쪽 앱 투입 중단, `reinject-left` 승격 경로, v1.5.3 검증·대기 상한 유지, UI 무변경, 버전 1.5.4.
+6. **버전**: `versionCode 19`, `versionName "1.5.4"`.
 
 ## v1.5.3 변경 — 분할 자동진입 누락 수정 (도킹 스택 검증 · 빠진 쪽 재투입)
 
