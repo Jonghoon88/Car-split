@@ -348,7 +348,7 @@ class V150FeaturesTest {
         assertTrue(main.contains("배경화면"))
         assertFalse("v1.5.2 에서 타이밍 설정 메뉴 제거", main.contains("타이밍 설정"))
         assertTrue(main.contains("설정"))
-        assertTrue(main.contains("v1.5.2"))
+        assertTrue(main.contains("v1.5.3"))
     }
 
     @Test

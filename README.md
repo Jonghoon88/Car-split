@@ -6,8 +6,21 @@
 - 패키지: `com.car.splitlauncher`
 - minSdk 26 / targetSdk 29 / compileSdk 34
 - Kotlin + XML 레이아웃 (외부 라이브러리 최소화: core-ktx, appcompat, material, recyclerview)
-- 버전: **v1.5.2 (분할 실행 속도 최적화 · 타이밍 수치 설정 메뉴 제거)**
-- 설치 파일: GitHub Releases `v1.5.2` → `CarSplit-v1.5.2-dark.apk`
+- 버전: **v1.5.3 (분할 자동진입 누락 수정 — 도킹 스택 검증 · 빠진 쪽 재투입)**
+- 설치 파일: GitHub Releases `v1.5.3` → `CarSplit-v1.5.3-dark.apk`
+
+## v1.5.3 변경 — 분할 자동진입 누락 수정 (도킹 스택 검증 · 빠진 쪽 재투입)
+
+v1.5.2의 빠른 폴링(첫 40ms → 80ms)·타이밍 수치 메뉴 제거·사이드바·3×2 그리드·배경화면·센트리 모드·오토스타트·앱 내 업데이트·홈 화면 바로가기·미디어 자동재생과 기존 debug 서명(RSA ADB 키 포함)은 그대로입니다. **UI는 바꾸지 않았습니다.**
+
+자동 분할 실행 때 왼쪽 앱(티맵 등)이 빠지고 BYD 기본 분할 선택창(`분할 화면 앱만 표시됩니다. 선택하세요`)이 뜨던 버그를 고쳤습니다.
+
+1. **원인** — v1.5.2에서 속도를 올리며 `waitForMode` 폴링 상한이 18회(약 1.4초)로 줄어, 콜드 스타트 앱이나 고스트 `move-task` 직후 앱이 분할 스택에 올라오기 전에 포기했고(`primaryOk=false`), 두 번째 앱은 그대로 도킹된 뒤 `splitOk=false` 로 끝나 앱 밖 폴백(전체화면으로 왼쪽 앱 재실행)이 도킹 스택을 비워 BYD 선택창이 왼쪽 자리에 남았습니다. 또한 두 앱을 넣은 뒤 실제 도킹 스택을 검증하거나 빠진 쪽만 다시 넣는 단계가 없었습니다.
+2. **대기 상한 보강** (`SplitCommands.kt`) — 빠른 폴링(40ms → 80ms)은 유지하고 상한만 늘렸습니다. 콜드 스타트 첫 진입 `COLD_POLL_ATTEMPTS = 50`(약 4.0초), 첫 앱 도킹 확인·재투입 확인 `DOCK_CONFIRM_ATTEMPTS = 30`(약 2.4초). 고스트 스택 폴링·`primary-moved`·secondary 도킹 확인에도 적용합니다.
+3. **양쪽 도킹 스택 검증** (`SplitCommands.parseSplitStacks` / `splitStacksDumpCommand`, `AdbConnector.executeSplitViaAdb`) — 두 번째 앱을 넣기 전에 첫 앱이 실제 `split-screen-primary` 스택에 올라왔는지 확인하고, 두 앱을 넣은 뒤 `dumpsys activity activities` 로 `split-screen-primary`/`split-screen-secondary` 양쪽에 대상 패키지가 있는지 검증합니다. 왼쪽 스택에 BYD 분할 선택창(런처·`SplitScreen`·`Divider`·`apppicker`/`chooser` 류) 기록이 맨 위에 있으면 왼쪽 앱이 빠진 것으로 봅니다(우리 투명 고스트 `SplitGhostActivity` 는 제외). `dumpsys window windows` 의 표시 창(`mHasSurface=true`·`mViewVisibility=0x0`)도 진단 로그에 남깁니다.
+4. **빠진 쪽만 자동 재투입** — 검증에서 한쪽이 빠졌으면 그쪽만 `am stack move-task`(대상 task 가 다른 스택에 있을 때) 또는 `am start --user 0 --windowingMode 3|4` 로 다시 투입하고 최대 2회(`MAX_REINJECT_RETRIES`) 확인합니다. 정상 분할이면 추가 호출 없이 바로 통과합니다.
+5. **단위 테스트** — `V153FeaturesTest` 13개 추가 포함 **총 160개 통과**(0 failures): 대기 상한·빠른 폴링 유지, 검증 덤프 명령, 실차 스크린샷 재현 덤프(선택창 primary + YT Music secondary), 선택창 아래에 왼쪽 앱이 있는 경우, 고스트 제외, `ActivityStack{...}` 형식, 오른쪽 누락, 표시 창 파싱, `AdbConnector` 배선 순서(첫 앱 도킹 확인 → 두 번째 앱 → 검증 → 재투입 → 최종 판정), 기존 경로·필수 기능 유지, 버전 1.5.3.
+6. **버전**: `versionCode 18`, `versionName "1.5.3"`.
 
 ## v1.5.2 변경 — 분할 실행 속도 최적화 · 타이밍 수치 설정 메뉴 제거
 

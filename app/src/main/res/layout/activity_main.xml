@@ -72,7 +72,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:singleLine="true"
-                    android:text="v1.5.2"
+                    android:text="v1.5.3"
                     android:textColor="@color/sidebar_dim_text"
                     android:textSize="11sp" />
             </LinearLayout>

@@ -141,7 +141,7 @@ class V151FeaturesTest {
         // 깔끔한 콘텐츠 헤더: 제목 + 부제
         assertTrue(main.contains("분할 조합"))
         assertTrue(main.contains("15.6인치 FHD · 3×2 프리셋 그리드"))
-        assertTrue(main.contains("v1.5.2"))
+        assertTrue(main.contains("v1.5.3"))
     }
 
     @Test
@@ -236,7 +236,7 @@ class V151FeaturesTest {
     @Test
     fun buildConfigVersionIs152() {
         val gradle = File(repoRoot(), "app/build.gradle").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode 17"))
-        assertTrue(gradle.contains("versionName \"1.5.2\""))
+        assertTrue(gradle.contains("versionCode 18"))
+        assertTrue(gradle.contains("versionName \"1.5.3\""))
     }
 }

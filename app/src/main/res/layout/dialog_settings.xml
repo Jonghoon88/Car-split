@@ -286,7 +286,7 @@
             android:layout_marginTop="14dp"
             android:gravity="center"
             android:singleLine="true"
-            android:text="CarSplit v1.5.2 (build 17) · Jonghoon88/Car-split"
+            android:text="CarSplit v1.5.3 (build 18) · Jonghoon88/Car-split"
             android:textColor="@color/text_caption"
             android:textSize="11sp" />
     </LinearLayout>

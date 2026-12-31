@@ -432,6 +432,13 @@ object AdbConnector {
      *   4) 비율: `am stack list` bounds 파싱 → `am stack resize-docked-stack` → 재확인(±3%)
      *      → 실패하거나 파싱 실패 시 기존 input swipe 폴백
      *
+     * v1.5.3 — 고정 sleep·짧은 폴링만 믿지 않고 양쪽 도킹 스택을 검증한다:
+     *   - 콜드 스타트 앱 첫 진입 대기 상한을 약 4.0초(COLD_POLL_ATTEMPTS)로 늘리고,
+     *     두 번째 앱 투입 전 첫 앱 도킹 확인도 약 2.4초(DOCK_CONFIRM_ATTEMPTS)로 넉넉히 본다.
+     *   - 두 앱을 모두 넣은 뒤 `dumpsys activity activities`(split-screen-primary/secondary)로 양쪽 칸을 검증하고,
+     *     한쪽이 빠졌거나 왼쪽 자리에 BYD 분할 선택창이 남아 있으면 빠진 쪽만 move-task/am start 로
+     *     다시 투입한다(최대 MAX_REINJECT_RETRIES 회).
+     *
      * 블로킹 호출(수 초 ~ 수십 초)이므로 작업 스레드에서 불러야 한다.
      */
     fun executeSplitViaAdb(context: Context, host: String, port: Int, preset: Preset): SplitOutcome {
@@ -457,6 +464,8 @@ object AdbConnector {
             return SplitOutcome(false, endpoint, "none", steps)
         }
 
+        val leftPackage = preset.leftPackage
+        val rightPackage = preset.rightPackage
         val timing = PresetStore.loadTiming(app)
         var loggedShellError = false
 
@@ -497,9 +506,14 @@ object AdbConnector {
             diag.add("$label task=${state.taskId} mode=${state.mode}")
         }
 
-        fun waitForMode(component: String, mode: Int, label: String): Boolean {
+        fun waitForMode(
+            component: String,
+            mode: Int,
+            label: String,
+            attempts: Int = SplitCommands.POLL_ATTEMPTS
+        ): Boolean {
             var last = SplitCommands.TaskState()
-            for (i in 1..SplitCommands.POLL_ATTEMPTS) {
+            for (i in 1..attempts) {
                 // v1.5.2 — 첫 확인은 40ms 뒤에 바로, 이후 80ms 간격
                 sleepQuietly(SplitCommands.pollDelayMs(i))
                 last = findTask(component)
@@ -508,8 +522,51 @@ object AdbConnector {
                     return true
                 }
             }
-            diag.add("$label 실패 task=${last.taskId} mode=${last.mode} (${SplitCommands.POLL_ATTEMPTS}회 폴링)")
+            diag.add("$label 실패 task=${last.taskId} mode=${last.mode} ($attempts 회 폴링)")
             return false
+        }
+
+        // v1.5.3 — 양쪽 도킹 스택 검증: `dumpsys activity activities` 의 split-screen-primary/secondary 스택에
+        // 실제 대상 패키지가 올라왔는지, BYD 분할 선택창이 왼쪽 자리를 차지하고 있는지 읽는다.
+        fun splitStacks(): SplitCommands.SplitStacks =
+            SplitCommands.parseSplitStacks(shellText(SplitCommands.splitStacksDumpCommand()))
+
+        fun describeStacks(st: SplitCommands.SplitStacks): String =
+            "primary=${st.primary.ifEmpty { setOf("없음") }} secondary=${st.secondary.ifEmpty { setOf("없음") }} " +
+                "chooser=${st.primaryChooser} chooserOnTop=${st.primaryChooserOnTop}"
+
+        fun paneDocked(st: SplitCommands.SplitStacks, side: String): Boolean =
+            if (side == "left") SplitCommands.leftPaneDocked(st, leftPackage)
+            else SplitCommands.rightPaneDocked(st, rightPackage)
+
+        /** 한쪽 분할 칸이 실제 대상 패키지로 채워질 때까지 폴링한다 (넉넉한 상한) */
+        fun waitForPaneDocked(side: String, attempts: Int, label: String): SplitCommands.SplitStacks {
+            var last = SplitCommands.SplitStacks()
+            for (i in 1..attempts) {
+                sleepQuietly(SplitCommands.pollDelayMs(i))
+                last = splitStacks()
+                if (paneDocked(last, side)) {
+                    diag.add("$label dock=$side poll=$i ✓")
+                    return last
+                }
+            }
+            diag.add("$label dock=$side 실패 ($attempts 회 폴링) ${describeStacks(last)}")
+            return last
+        }
+
+        /** 양쪽 분할 칸이 모두 채워질 때까지 폴링한다 */
+        fun waitForBothDocked(attempts: Int, label: String): SplitCommands.SplitStacks {
+            var last = SplitCommands.SplitStacks()
+            for (i in 1..attempts) {
+                sleepQuietly(SplitCommands.pollDelayMs(i))
+                last = splitStacks()
+                if (SplitCommands.splitPanesOk(last, leftPackage, rightPackage)) {
+                    diag.add("$label poll=$i ✓ ${describeStacks(last)}")
+                    return last
+                }
+            }
+            diag.add("$label 대기 종료 ($attempts 회 폴링) ${describeStacks(last)}")
+            return last
         }
 
         try {
@@ -538,13 +595,23 @@ object AdbConnector {
             traceState("primary-initial", initial)
             var primaryOk: Boolean
             if (initial.taskId < 0) {
-                // 콜드 스타트: 아직 task 가 없다
+                // 콜드 스타트: 아직 task 가 없다 — v1.5.3: 첫 진입 대기 상한을 약 4.0초로 넉넉히
                 cmd("left primary", SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY))
-                primaryOk = waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-cold")
+                primaryOk = waitForMode(
+                    leftComponent,
+                    SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                    "primary-cold",
+                    SplitCommands.COLD_POLL_ATTEMPTS
+                )
                 if (!primaryOk) {
                     diag.add("primary-cold-retry")
                     if (cmd("left primary retry", SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY))) {
-                        primaryOk = waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-cold-retry")
+                        primaryOk = waitForMode(
+                            leftComponent,
+                            SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                            "primary-cold-retry",
+                            SplitCommands.COLD_POLL_ATTEMPTS
+                        )
                     }
                 }
             } else if (initial.mode == SplitCommands.WINDOWING_SPLIT_PRIMARY) {
@@ -555,7 +622,7 @@ object AdbConnector {
                 val ghostStarted = cmd("ghost start", SplitCommands.launchGhost())
                 var ghostStackId = -1
                 var ghostPolls = 0
-                while (ghostStarted && ghostPolls < SplitCommands.POLL_ATTEMPTS && ghostStackId < 0) {
+                while (ghostStarted && ghostPolls < SplitCommands.DOCK_CONFIRM_ATTEMPTS && ghostStackId < 0) {
                     ghostPolls++
                     sleepQuietly(SplitCommands.pollDelayMs(ghostPolls))
                     ghostStackId = SplitCommands.findGhostStackId(shellText(SplitCommands.ghostStackDumpCommand()))
@@ -568,16 +635,32 @@ object AdbConnector {
                     // v1.5.2 — 고스트를 띄운 뒤에도 left 앱 taskId 는 그대로라서 dumpsys 재조회를 생략한다
                     diag.add("primary-move task=${initial.taskId}")
                     primaryOk = cmd("primary move-task", SplitCommands.moveTaskToStack(initial.taskId, ghostStackId)) &&
-                        waitForMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY, "primary-moved")
+                        waitForMode(
+                            leftComponent,
+                            SplitCommands.WINDOWING_SPLIT_PRIMARY,
+                            "primary-moved",
+                            SplitCommands.COLD_POLL_ATTEMPTS
+                        )
                 }
             }
             diag.add("primary 결과: $primaryOk")
+
+            // 1.5) v1.5.3 — 두 번째 앱을 넣기 전에 첫 앱이 실제 도킹 스택(primary)에 올라왔는지 확인한다.
+            //      task 모드 폴링이 놓쳤거나 BYD 기본 분할 선택창이 왼쪽 자리를 차지하고 있으면 여기서 걸러진다.
+            var stacks = waitForPaneDocked("left", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "primary-dock")
+            primaryOk = SplitCommands.leftPaneDocked(stacks, leftPackage)
+            diag.add("primary dock 확인: $primaryOk ${describeStacks(stacks)}")
 
             // 2) 오른쪽/아래 앱 → 분할 secondary(mode 4)
             var secondaryOk = cmd(
                 "right secondary",
                 SplitCommands.launchInWindowingMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY)
-            ) && waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary")
+            ) && waitForMode(
+                rightComponent,
+                SplitCommands.WINDOWING_SPLIT_SECONDARY,
+                "secondary",
+                SplitCommands.COLD_POLL_ATTEMPTS
+            )
             if (!secondaryOk) {
                 val state = findTask(rightComponent)
                 // v1.5.2 — task 가 없으면 스택 모드 dumpsys 조회를 건너뛴다
@@ -590,7 +673,12 @@ object AdbConnector {
                 if (state.taskId >= 0 && stackId >= 0) {
                     diag.add("move-existing task=${state.taskId} stack=$stackId")
                     secondaryOk = cmd("secondary move-task", SplitCommands.moveTaskToStack(state.taskId, stackId)) &&
-                        waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary-moved")
+                        waitForMode(
+                            rightComponent,
+                            SplitCommands.WINDOWING_SPLIT_SECONDARY,
+                            "secondary-moved",
+                            SplitCommands.DOCK_CONFIRM_ATTEMPTS
+                        )
                 } else {
                     diag.add("move-existing-unavailable task=${state.taskId} stack=$stackId")
                 }
@@ -600,12 +688,90 @@ object AdbConnector {
                 secondaryOk = cmd(
                     "right secondary retry",
                     SplitCommands.launchInWindowingMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY)
-                ) && waitForMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY, "secondary-retry")
+                ) && waitForMode(
+                    rightComponent,
+                    SplitCommands.WINDOWING_SPLIT_SECONDARY,
+                    "secondary-retry",
+                    SplitCommands.COLD_POLL_ATTEMPTS
+                )
             }
             diag.add("secondary 결과: $secondaryOk")
 
-            val splitOk = primaryOk && secondaryOk
-            diag.add("split: primary=$primaryOk secondary=$secondaryOk")
+            // 2.5) v1.5.3 — 양쪽 도킹 스택 검증: 왼쪽·오른쪽 앱이 실제 split-screen-primary/secondary 스택에
+            //      올라왔는지 dumpsys activity activities 로 확인한다 (고정 sleep만 믿지 않는다).
+            stacks = waitForBothDocked(SplitCommands.DOCK_CONFIRM_ATTEMPTS, "verify")
+            var leftMissing = SplitCommands.leftPaneNeedsReinject(stacks, leftPackage)
+            var rightMissing = SplitCommands.rightPaneNeedsReinject(stacks, rightPackage)
+            diag.add(
+                "verify: left=${if (leftMissing) "빠짐" else "도킹됨"} right=${if (rightMissing) "빠짐" else "도킹됨"} " +
+                    describeStacks(stacks)
+            )
+
+            // 2.6) v1.5.3 — 한쪽이 빠졌거나 왼쪽 자리에 BYD 분할 선택창이 남았으면 빠진 쪽만 다시 투입한다 (최대 2회)
+            var reinjectRound = 0
+            while ((leftMissing || rightMissing) && reinjectRound < SplitCommands.MAX_REINJECT_RETRIES) {
+                reinjectRound++
+                if (leftMissing) {
+                    diag.add(
+                        "reinject-left round=$reinjectRound primary=${stacks.primary} " +
+                            "chooser=${stacks.primaryChooser} chooserOnTop=${stacks.primaryChooserOnTop}"
+                    )
+                    val state = findTask(leftComponent)
+                    val primaryStackId = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_PRIMARY) {
+                        SplitCommands.findStackIdForMode(
+                            shellText(SplitCommands.stackModeDumpCommand()),
+                            SplitCommands.WINDOWING_SPLIT_PRIMARY
+                        )
+                    } else -1
+                    val moved = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_PRIMARY && primaryStackId >= 0) {
+                        diag.add("reinject-left move-task task=${state.taskId} stack=$primaryStackId (mode=${state.mode})")
+                        cmd("left reinject move-task", SplitCommands.moveTaskToStack(state.taskId, primaryStackId))
+                    } else false
+                    if (!moved) {
+                        diag.add("reinject-left am start (task=${state.taskId} mode=${state.mode})")
+                        cmd(
+                            "left reinject primary",
+                            SplitCommands.launchInWindowingMode(leftComponent, SplitCommands.WINDOWING_SPLIT_PRIMARY)
+                        )
+                    }
+                    stacks = waitForPaneDocked("left", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "reinject-left-$reinjectRound")
+                }
+                if (rightMissing) {
+                    diag.add("reinject-right round=$reinjectRound secondary=${stacks.secondary}")
+                    val state = findTask(rightComponent)
+                    val secondaryStackId = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_SECONDARY) {
+                        SplitCommands.findStackIdForMode(
+                            shellText(SplitCommands.stackModeDumpCommand()),
+                            SplitCommands.WINDOWING_SPLIT_SECONDARY
+                        )
+                    } else -1
+                    val moved = if (state.taskId >= 0 && state.mode != SplitCommands.WINDOWING_SPLIT_SECONDARY && secondaryStackId >= 0) {
+                        diag.add("reinject-right move-task task=${state.taskId} stack=$secondaryStackId (mode=${state.mode})")
+                        cmd("right reinject move-task", SplitCommands.moveTaskToStack(state.taskId, secondaryStackId))
+                    } else false
+                    if (!moved) {
+                        diag.add("reinject-right am start (task=${state.taskId} mode=${state.mode})")
+                        cmd(
+                            "right reinject secondary",
+                            SplitCommands.launchInWindowingMode(rightComponent, SplitCommands.WINDOWING_SPLIT_SECONDARY)
+                        )
+                    }
+                    stacks = waitForPaneDocked("right", SplitCommands.DOCK_CONFIRM_ATTEMPTS, "reinject-right-$reinjectRound")
+                }
+                leftMissing = SplitCommands.leftPaneNeedsReinject(stacks, leftPackage)
+                rightMissing = SplitCommands.rightPaneNeedsReinject(stacks, rightPackage)
+            }
+
+            // 2.7) v1.5.3 — 실제 창 표시 여부(dumpsys window)를 진단에 남기고, 도킹 스택 검증 결과로 최종 판정한다
+            val visibleWindows = SplitCommands.parseVisibleWindowPackages(
+                shellText(SplitCommands.WINDOW_VISIBILITY_DUMP_COMMAND)
+            )
+            diag.add(
+                "window visible: left=${leftPackage in visibleWindows} right=${rightPackage in visibleWindows} " +
+                    "(windows=${visibleWindows.size})"
+            )
+            val splitOk = !leftMissing && !rightMissing
+            diag.add("split: primary=$primaryOk secondary=$secondaryOk verified=$splitOk reinject=$reinjectRound")
 
             // 3) 비율 직접 제어 — am stack list → resize-docked-stack → 재확인(±3%) → 실패 시 input swipe 폴백
             if (!splitOk) {

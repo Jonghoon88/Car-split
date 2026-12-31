@@ -30,10 +30,18 @@ object SplitCommands {
     /** `wm size` 로 읽은 화면 크기 */
     data class ScreenSize(val width: Int, val height: Int)
 
-    /** `dumpsys activity stacks/activities` 에서 읽은 분할 스택별 앱 패키지 목록 */
+    /**
+     * `dumpsys activity stacks/activities` 에서 읽은 분할 스택별 앱 패키지 목록.
+     * v1.5.3 — `primaryChooser`: 도킹 스택에 BYD 분할 선택창(앱 선택/런처 화면) 기록이 있음,
+     * `primaryChooserOnTop`: 그 선택창이 primary 스택의 맨 위 task 임(왼쪽 앱이 가려짐),
+     * `primaryTop`: primary 스택 맨 위 기록의 패키지.
+     */
     data class SplitStacks(
         val primary: Set<String> = emptySet(),
-        val secondary: Set<String> = emptySet()
+        val secondary: Set<String> = emptySet(),
+        val primaryChooser: Boolean = false,
+        val primaryChooserOnTop: Boolean = false,
+        val primaryTop: String? = null
     )
 
     /** 왼쪽/위 앱을 분할 기본(primary) 창으로 실행 */
@@ -214,6 +222,10 @@ object SplitCommands {
         if (dumpsys.isNullOrBlank()) return SplitStacks()
         val primary = LinkedHashSet<String>()
         val secondary = LinkedHashSet<String>()
+        var primaryChooser = false
+        var primaryChooserOnTop = false
+        var primaryTop: String? = null
+        var primaryHasRecord = false
         var current: MutableSet<String>? = null
 
         for (line in dumpsys.lines()) {
@@ -221,31 +233,101 @@ object SplitCommands {
                 current = null
                 continue
             }
-            if (STACK_HEADER.containsMatchIn(line)) {
-                current = when (STACK_MODE.find(line)?.groupValues?.get(1)) {
-                    "split-screen-primary" -> primary
-                    "split-screen-secondary" -> secondary
+            // v1.5.3 — `Stack #7: ...` 헤더와 `ActivityStack{...}` 헤더를 모두 인식한다
+            if (STACK_HEADER.containsMatchIn(line) || line.contains("ActivityStack{")) {
+                current = when (modeFromLine(line)) {
+                    WINDOWING_SPLIT_PRIMARY -> primary
+                    WINDOWING_SPLIT_SECONDARY -> secondary
                     else -> null
                 }
                 continue
             }
             if (TASK_HEADER.containsMatchIn(line)) {
-                val mode = STACK_MODE.find(line)?.groupValues?.get(1)
-                if (mode != null) {
-                    current = when (mode) {
-                        "split-screen-primary" -> primary
-                        "split-screen-secondary" -> secondary
-                        else -> null
-                    }
-                }
-                // Android 10 의 `* TaskRecord{... A=...}` 는 Stack 블록 안의 내용이라 current 를 유지한다
+                val mode = modeFromLine(line)
+                if (mode == WINDOWING_SPLIT_PRIMARY) current = primary
+                else if (mode == WINDOWING_SPLIT_SECONDARY) current = secondary
+                // 모드 표기가 없는 `* TaskRecord{... A=...}` 는 Stack 블록 안의 내용이라 current 를 유지한다
             }
             val target = current ?: continue
-            PKG_AFFINITY.findAll(line).forEach { target.add(it.groupValues[1]) }
-            PKG_ACTIVITY.findAll(line).forEach { target.add(it.groupValues[1]) }
+            val recordPackages = recordPackages(line)
+            if (recordPackages.isEmpty()) continue
+            if (target === primary) {
+                // 스택 덤프는 위(task)에서 아래 순서 — 맨 처음 나오는 기록이 그 분할 칸의 맨 위 task 다
+                if (!primaryHasRecord) {
+                    primaryHasRecord = true
+                    primaryTop = recordPackages.first()
+                    if (isSplitChooserRecord(line)) primaryChooserOnTop = true
+                }
+                if (isSplitChooserRecord(line)) primaryChooser = true
+            }
+            target.addAll(recordPackages)
         }
-        return SplitStacks(primary, secondary)
+        return SplitStacks(primary, secondary, primaryChooser, primaryChooserOnTop, primaryTop)
     }
+
+    private fun recordPackages(line: String): List<String> {
+        val out = ArrayList<String>(2)
+        PKG_AFFINITY.findAll(line).forEach { m ->
+            val pkg = m.groupValues[1]
+            if (pkg !in out) out.add(pkg)
+        }
+        PKG_ACTIVITY.findAll(line).forEach { m ->
+            val pkg = m.groupValues[1]
+            if (pkg !in out) out.add(pkg)
+        }
+        return out
+    }
+
+    /** 우리 앱 패키지 — 고스트(SplitGhostActivity) 등은 선택창으로 보지 않는다 */
+    const val OWN_PACKAGE = "com.car.splitlauncher"
+
+    /** BYD 기본 분할 선택창(`분할 화면 앱만 표시됩니다. 선택하세요`)·런처 선택 화면을 나타내는 단서 */
+    private val CHOOSER_TOKENS = listOf(
+        "splitscreen", "split_screen", "split-screen", "splitapp", "split_app",
+        "splitpick", "split_pick", "splitselect", "split_select", "splitchooser", "split_chooser",
+        "divider", "chooser", "apppicker", "app_picker", "appselector", "app_selector",
+        "appselect", "app_select", "selectapp", "select_app", "applist", "app_list"
+    )
+
+    /**
+     * task/activity 기록 줄이 분할 선택창(도킹 스택의 앱 선택·런처 화면)인지 판단한다.
+     * Stack 헤더 줄(`mode=split-screen-primary`)은 기록 줄이 아니어서 대상에서 빠지고,
+     * 우리 앱(투명 고스트 등)도 제외한다.
+     */
+    fun isSplitChooserRecord(line: String): Boolean {
+        val lower = line.lowercase(Locale.US)
+        if (!(lower.contains("taskrecord{") || lower.contains("task{") || lower.contains("activityrecord{"))) {
+            return false
+        }
+        if (lower.contains(OWN_PACKAGE) || lower.contains("splitghostactivity")) return false
+        if (lower.contains("launcher")) return true
+        return CHOOSER_TOKENS.any { lower.contains(it) }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.5.3 — 양쪽 도킹 스택 검증 · 빠진 쪽만 재투입
+    // ---------------------------------------------------------------------
+
+    /** 왼쪽(도킹) 앱이 실제 split primary 스택에 있고, 그 위를 선택창이 가리지 않았는지 */
+    fun leftPaneDocked(stacks: SplitStacks, leftPackage: String): Boolean {
+        if (leftPackage.isBlank() || leftPackage !in stacks.primary) return false
+        if (!stacks.primaryChooserOnTop) return true
+        // 맨 위 기록이 선택창으로 분류돼도 그 패키지가 왼쪽 앱 자신이면(예: 런처 앱을 왼쪽에 지정) 도킹된 것
+        return stacks.primaryTop == leftPackage
+    }
+
+    /** 오른쪽(보조) 앱이 실제 split secondary 스택에 있는지 */
+    fun rightPaneDocked(stacks: SplitStacks, rightPackage: String): Boolean =
+        rightPackage.isNotBlank() && rightPackage in stacks.secondary
+
+    fun leftPaneNeedsReinject(stacks: SplitStacks, leftPackage: String): Boolean =
+        !leftPaneDocked(stacks, leftPackage)
+
+    fun rightPaneNeedsReinject(stacks: SplitStacks, rightPackage: String): Boolean =
+        !rightPaneDocked(stacks, rightPackage)
+
+    fun splitPanesOk(stacks: SplitStacks, leftPackage: String, rightPackage: String): Boolean =
+        leftPaneDocked(stacks, leftPackage) && rightPaneDocked(stacks, rightPackage)
 
     /**
      * 왼쪽 앱이 primary 스택에서 밀려났는지 판단한다.
@@ -288,6 +370,77 @@ object SplitCommands {
     /** 최악의 경우 총 폴링 대기 시간(ms) — 40 + 80 × 17 = 1400ms */
     fun maxPollWaitMs(): Long =
         FIRST_POLL_MS + POLL_MS * (POLL_ATTEMPTS - 1).coerceAtLeast(0)
+
+    /**
+     * v1.5.3 — 콜드 스타트 앱(티맵 등)이 첫 분할 스택에 올라올 때까지 기다리는 폴링 횟수.
+     * 빠른 폴링(40ms → 80ms)은 그대로 두고 상한만 넉넉하게 늘린다: 40 + 80×49 = 3960ms ≈ 4.0초.
+     * (v1.5.2 는 콜드 스타트도 18회=1.4초에서 끊겨 첫 앱이 도킹되기 전에 포기했다)
+     */
+    const val COLD_POLL_ATTEMPTS = 50
+
+    /**
+     * v1.5.3 — 첫 앱 도킹 확인 · 두 번째 앱 투입 전 확인 · 재투입 확인 상한.
+     * 40 + 80×29 = 2360ms ≈ 2.4초.
+     */
+    const val DOCK_CONFIRM_ATTEMPTS = 30
+
+    /** v1.5.3 — 한쪽이 빠졌을 때 빠진 앱만 다시 투입하는 최대 횟수 */
+    const val MAX_REINJECT_RETRIES = 2
+
+    /** 1-based 시도 n번까지 기다렸을 때의 총 대기 시간(ms) */
+    fun waitUpperBoundMs(attempts: Int): Long =
+        FIRST_POLL_MS + POLL_MS * (attempts - 1).coerceAtLeast(0)
+
+    /** 콜드 스타트 첫 진입 대기 상한(ms) — 약 4.0초 */
+    fun maxColdWaitMs(): Long = waitUpperBoundMs(COLD_POLL_ATTEMPTS)
+
+    /** 도킹 확인 대기 상한(ms) — 약 2.4초 */
+    fun maxDockConfirmWaitMs(): Long = waitUpperBoundMs(DOCK_CONFIRM_ATTEMPTS)
+
+    /**
+     * v1.5.3 — 도킹 스택 검증용 dumpsys. primary/secondary 스택의 task·activity 기록을 모두 읽어
+     * 양쪽 분할 칸에 실제 대상 패키지가 올라왔는지, BYD 분할 선택창이 남아 있는지 확인한다.
+     */
+    fun splitStacksDumpCommand(): String =
+        "dumpsys activity activities | grep -E 'Stack #|ActivityStack|mWindowingMode=|TaskRecord\\{|Task\\{|Hist #|ActivityRecord\\{'"
+
+    /** v1.5.3 — 실제 창이 보이는지(mHasSurface=true · mViewVisibility=0x0) 진단용으로 추리는 dumpsys */
+    const val WINDOW_VISIBILITY_DUMP_COMMAND =
+        "dumpsys window windows | grep -E 'Window #|mHasSurface|mViewVisibility'"
+
+    private val WINDOW_BLOCK_HEADER = Regex(
+        """^\s*Window #\d+\s+Window\{[^}]*?\bu\d+\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/"""
+    )
+
+    /**
+     * `dumpsys window windows` 에서 표시 중인 창(mHasSurface=true 이고 mViewVisibility=0x0)의 패키지 집합.
+     * 분할 검증의 보조 진단용 — 파싱이 안 되면 빈 집합을 돌려준다.
+     */
+    fun parseVisibleWindowPackages(dumpsys: String?): Set<String> {
+        if (dumpsys.isNullOrBlank()) return emptySet()
+        val visible = LinkedHashSet<String>()
+        var pkg: String? = null
+        var hasSurface = false
+        var viewVisible = false
+        fun flush() {
+            val p = pkg
+            if (p != null && hasSurface && viewVisible) visible.add(p)
+        }
+        for (raw in dumpsys.lines()) {
+            if (raw.trimStart().startsWith("Window #")) {
+                flush()
+                pkg = WINDOW_BLOCK_HEADER.find(raw)?.groupValues?.get(1)
+                hasSurface = false
+                viewVisible = false
+                continue
+            }
+            if (pkg == null) continue
+            if (raw.contains("mHasSurface=true")) hasSurface = true
+            if (raw.contains("mViewVisibility=0x0")) viewVisible = true
+        }
+        flush()
+        return visible
+    }
 
     /** `wm size` 명령 */
     const val WM_SIZE_COMMAND = "wm size"
